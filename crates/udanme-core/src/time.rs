@@ -34,12 +34,12 @@ impl MediaTime {
         }
 
         let divisor = greatest_common_divisor(value.unsigned_abs(), u64::from(timescale));
-        let divisor_i64 = i64::try_from(divisor).map_err(|_| MediaError::TimeOverflow)?;
-        let divisor_u32 = u32::try_from(divisor).map_err(|_| MediaError::TimeOverflow)?;
+        let numerator_reduction = i64::try_from(divisor).map_err(|_| MediaError::TimeOverflow)?;
+        let scale_reduction = u32::try_from(divisor).map_err(|_| MediaError::TimeOverflow)?;
 
         Ok(Self {
-            value: value / divisor_i64,
-            timescale: timescale / divisor_u32,
+            value: value / numerator_reduction,
+            timescale: timescale / scale_reduction,
         })
     }
 
@@ -117,9 +117,9 @@ impl MediaTime {
             return Ok(Self::ZERO);
         }
 
-        let divisor = greatest_common_divisor(numerator.unsigned_abs(), denominator);
-        let reduced_numerator = numerator / i128::from(divisor);
-        let reduced_denominator = denominator / divisor;
+        let divisor = greatest_common_divisor_u128(numerator.unsigned_abs(), u128::from(denominator));
+        let reduced_numerator = numerator / i128::try_from(divisor).map_err(|_| MediaError::TimeOverflow)?;
+        let reduced_denominator = u128::from(denominator) / divisor;
 
         Ok(Self {
             value: i64::try_from(reduced_numerator).map_err(|_| MediaError::TimeOverflow)?,
@@ -144,6 +144,15 @@ impl PartialOrd for MediaTime {
 }
 
 fn greatest_common_divisor(mut left: u64, mut right: u64) -> u64 {
+    while right != 0 {
+        let remainder = left % right;
+        left = right;
+        right = remainder;
+    }
+    left
+}
+
+fn greatest_common_divisor_u128(mut left: u128, mut right: u128) -> u128 {
     while right != 0 {
         let remainder = left % right;
         left = right;
