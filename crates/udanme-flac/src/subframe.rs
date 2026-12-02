@@ -397,7 +397,7 @@ mod payload_tests {
     #[test]
     fn restores_wasted_bits_and_supports_bit_offset() {
         let h = make_header(1, Some(2), 8);
-        assert_eq!(decode_constant_or_verbatim_subframe(&[0x3f,0xc0], 2, h, 2).unwrap().samples(), &[4,-4]);
+        assert_eq!(decode_constant_or_verbatim_subframe(&[0x01,0xfc], 2, h, 2).unwrap().samples(), &[4,-4]);
     }
     #[test]
     fn rejects_unsupported_truncated_and_invalid() {
