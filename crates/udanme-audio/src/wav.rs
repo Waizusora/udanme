@@ -248,11 +248,8 @@ mod tests {
     #[test]
     fn rejects_misaligned_data() {
         let mut bytes = write_wav(&sample_pcm()).unwrap();
-        bytes.truncate(bytes.len() - 1);
         let data_size_offset = 40;
         bytes[data_size_offset..data_size_offset + 4].copy_from_slice(&7_u32.to_le_bytes());
-        let riff_size = (bytes.len() - 8) as u32;
-        bytes[4..8].copy_from_slice(&riff_size.to_le_bytes());
         assert_eq!(WavReader::new(&bytes).err(), Some(WavError::MisalignedData));
     }
 
