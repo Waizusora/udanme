@@ -1,4 +1,4 @@
-//! FLAC metadata, frame-header, subframe-header, and residual-layout validation.
+//! FLAC metadata, frame-header, subframe-header, and residual decoding primitives.
 mod frame;
 mod metadata;
 mod residual;
@@ -9,7 +9,9 @@ pub use frame::{
 };
 pub use metadata::{FlacMetadata, FlacMetadataError, FlacStreamInfo, parse_metadata};
 pub use residual::{
-    FlacResidualCodingMethod, FlacResidualHeader, FlacResidualHeaderError, parse_residual_header,
+    FlacResidualCodingMethod, FlacResidualHeader, FlacResidualHeaderError,
+    FlacResidualPartition, FlacResidualPartitionError, parse_residual_header,
+    parse_residual_partition,
 };
 pub use subframe::{
     FlacSubframeHeader, FlacSubframeHeaderError, FlacSubframeType,

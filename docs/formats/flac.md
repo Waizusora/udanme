@@ -1,6 +1,6 @@
 # FLAC implementation status
 
-This document describes the current scope of `udanme-flac`. It is a parser foundation, not a complete FLAC decoder or encoder.
+This document describes the current scope of `udanme-flac`. It is an incremental parser and residual decoder foundation, not a complete FLAC decoder or encoder.
 
 ## Implemented
 
@@ -20,22 +20,23 @@ This document describes the current scope of `udanme-flac`. It is a parser found
    - Validates padding, reserved type codes, wasted-bit unary coding, and effective channel bit depth.
    - Supports bit-addressed input, including non-byte-aligned offsets.
 
-4. **Residual layout header**
-   - Parses the residual coding method and partition order.
-   - Validates the partition geometry against the block size and predictor order.
-   - Reports partition sample counts without consuming partition parameters or residual payloads.
+4. **Residual coding**
+   - Parses Rice4/Rice5 coding methods and validates partition geometry against block and predictor orders.
+   - Decodes Rice unary quotients and fixed-width remainders, then unfolds signed residual values.
+   - Decodes escape-coded signed values, including zero-width all-zero partitions.
+   - Bounds partition allocation and reports truncation and signed-value overflow.
 
 ## Not implemented
 
-- Subframe sample payload decoding.
-- Fixed or LPC sample reconstruction.
-- Rice-coded residual values or escape-coded residual payloads.
-- Stereo decorrelation reconstruction.
+- Constant and verbatim subframe payload decoding.
+- Fixed-predictor sample reconstruction.
+- LPC coefficient parsing and sample reconstruction.
+- Wasted-bit restoration and stereo decorrelation reconstruction.
 - Frame CRC-16 verification.
-- Complete stream decoding or encoding.
+- Complete frame/stream decoding or encoding.
 
 ## Validation model
 
-The FLAC parser APIs return typed errors for malformed and truncated input. Parsing is incremental: each API reports the number of bits or bytes it consumed so a higher-level frame parser can continue without assuming byte alignment.
+Parsing is incremental and bit-addressed. Each parser reports the number of bits or bytes consumed so callers can continue without assuming byte alignment. Malformed and truncated input is rejected with typed errors. Residual partitions are bounded to 65,535 samples per call.
 
-The next decoding work must parse residual partition parameters and residual values with strict bounds, then reconstruct subframe samples and validate frame CRC-16 before claiming full-frame decode support.
+The next decoding work is subframe payload decoding and sample reconstruction, followed by frame CRC-16 validation before claiming full-frame decode support.
