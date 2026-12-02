@@ -82,13 +82,28 @@ pub enum VideoError {
     /// Width or height is zero.
     ZeroDimension,
     /// A row stride is smaller than the row's meaningful byte count.
-    StrideTooSmall { plane: usize, minimum: usize, actual: usize },
+    StrideTooSmall {
+        /// Zero-based plane index.
+        plane: usize,
+        /// Minimum number of bytes required for one row.
+        minimum: usize,
+        /// Supplied row stride in bytes.
+        actual: usize,
+    },
     /// A packed format supplied unused non-zero plane strides.
-    UnexpectedStride { plane: usize },
+    UnexpectedStride {
+        /// Zero-based plane index that must have a zero stride.
+        plane: usize,
+    },
     /// A dimension, stride, offset, or total size overflowed usize.
     SizeOverflow,
     /// The supplied buffer length differs from the computed frame size.
-    BufferLengthMismatch { expected: usize, actual: usize },
+    BufferLengthMismatch {
+        /// Total frame size computed from the plane layouts.
+        expected: usize,
+        /// Actual size of the supplied media buffer.
+        actual: usize,
+    },
     /// The media buffer rejected the payload.
     Media(MediaError),
 }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/udanme-core", "crates/udanme-audio", "crates/udanme-video"]
+members = ["crates/udanme-core", "crates/udanme-audio", "crates/udanme-video", "crates/udanme-container"]
 
 [workspace.package]
 version = "0.1.0"

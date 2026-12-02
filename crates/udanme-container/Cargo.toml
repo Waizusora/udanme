@@ -1,0 +1,15 @@
+[package]
+name = "udanme-container"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Video container parsing and writing for the udanme multimedia framework"
+
+[dependencies]
+udanme-core = { path = "../udanme-core" }
+
+[lints]
+workspace = true

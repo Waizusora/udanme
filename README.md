@@ -40,4 +40,5 @@ Codec and format specifications may have separate patent and implementation-lice
 
 - `udanme-core`: bounded immutable media buffers and rational timestamps.
 - `udanme-audio`: PCM sample formats and RIFF/WAVE PCM reader/writer.
-- `udanme-video`: validated RGB24, RGBA, BGRA, and planar YUV420P frame layouts with explicit per-plane strides. The frame API validates dimensions, stride minima, plane offsets, and total buffer length with checked arithmetic.
+- `udanme-video`: validated RGB24, RGBA, BGRA, and planar YUV420P frame layouts with explicit per-plane strides.
+- `udanme-container`: IVF container parsing and writing for VP8/VP9 elementary frame payloads; codec decoding/encoding remains out of scope.
