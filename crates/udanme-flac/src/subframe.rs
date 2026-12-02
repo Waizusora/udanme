@@ -9,10 +9,16 @@ pub enum FlacSubframeType {
     Constant,
     /// Samples are stored verbatim without prediction.
     Verbatim,
-    /// Fixed predictor with the contained prediction order (0 through 4).
-    Fixed { order: u8 },
-    /// Linear predictor with the contained prediction order (1 through 32).
-    LinearPredictive { order: u8 },
+    /// Fixed predictor.
+    Fixed {
+        /// Prediction order (0 through 4).
+        order: u8,
+    },
+    /// Linear predictor.
+    LinearPredictive {
+        /// Prediction order (1 through 32).
+        order: u8,
+    },
 }
 
 /// Parsed fields from one FLAC subframe header.
@@ -206,7 +212,7 @@ mod tests {
         }
         if let Some(wasted) = wasted_unary {
             bits.push(true);
-            bits.extend(core::iter::repeat_n(false, wasted - 1));
+            bits.extend(core::iter::repeat_n(false, usize::from(wasted - 1)));
             bits.push(true);
         } else {
             bits.push(false);
