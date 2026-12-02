@@ -27,7 +27,6 @@ impl MediaTime {
     /// # Errors
     ///
     /// Returns InvalidTimeScale when timescale is zero.
-    #[must_use]
     pub fn new(value: i64, timescale: u32) -> Result<Self> {
         if timescale == 0 {
             return Err(MediaError::InvalidTimeScale);
@@ -63,7 +62,6 @@ impl MediaTime {
     ///
     /// Returns InvalidTimeScale for a zero target scale, or TimeOverflow when
     /// the converted value cannot be represented by a signed 64-bit integer.
-    #[must_use]
     pub fn checked_rescale(self, target_timescale: u32) -> Result<i64> {
         if target_timescale == 0 {
             return Err(MediaError::InvalidTimeScale);
@@ -79,7 +77,6 @@ impl MediaTime {
     /// # Errors
     ///
     /// Returns TimeOverflow if the exact result cannot be represented.
-    #[must_use]
     pub fn checked_add(self, other: Self) -> Result<Self> {
         self.checked_combine(other, false)
     }
@@ -89,7 +86,6 @@ impl MediaTime {
     /// # Errors
     ///
     /// Returns TimeOverflow if the exact result cannot be represented.
-    #[must_use]
     pub fn checked_sub(self, other: Self) -> Result<Self> {
         self.checked_combine(other, true)
     }
