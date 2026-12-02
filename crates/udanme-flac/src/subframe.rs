@@ -292,9 +292,13 @@ mod tests {
 /// Errors produced while decoding constant or verbatim subframe payloads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FlacSubframeDecodeError {
+    /// The requested block size is zero or exceeds the FLAC limit.
     InvalidBlockSize,
+    /// The subframe uses a predictor type not handled by this decoder.
     UnsupportedSubframeType,
+    /// The input ends before the requested sample payload is complete.
     TruncatedInput,
+    /// A decoded or wasted-bit-restored sample exceeds the supported signed range.
     SampleOverflow,
 }
 impl core::fmt::Display for FlacSubframeDecodeError {
@@ -313,8 +317,13 @@ impl std::error::Error for FlacSubframeDecodeError {}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FlacSubframeSamples { samples: Vec<i64>, consumed_bits: usize }
 impl FlacSubframeSamples {
-    #[must_use] pub fn samples(&self) -> &[i64] { &self.samples }
-    #[must_use] pub const fn consumed_bits(&self) -> usize { self.consumed_bits }
+    /// Returns the decoded samples in channel order.
+    #[must_use]
+    pub fn samples(&self) -> &[i64] { &self.samples }
+
+    /// Returns the number of payload bits consumed, excluding the subframe header.
+    #[must_use]
+    pub const fn consumed_bits(&self) -> usize { self.consumed_bits }
 }
 
 /// Decode Constant or Verbatim payloads, restoring wasted least-significant bits.

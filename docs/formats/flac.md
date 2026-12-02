@@ -29,7 +29,6 @@ This document describes the current scope of `udanme-flac`. It is an incremental
 ## Not implemented
 
 - Fixed-predictor sample reconstruction.
-- Fixed-predictor sample reconstruction.
 - LPC coefficient parsing and sample reconstruction.
 - Wasted-bit restoration and stereo decorrelation reconstruction.
 - Frame CRC-16 verification.
