@@ -47,7 +47,6 @@ impl BufferMetadata {
     /// # Errors
     ///
     /// Returns NegativeDuration when the supplied duration is negative.
-    #[must_use]
     pub fn new(
         presentation_time: Option<MediaTime>,
         decode_time: Option<MediaTime>,
@@ -100,7 +99,6 @@ impl MediaBuffer {
     /// # Errors
     ///
     /// Returns BufferTooLarge if the vector exceeds the default size limit.
-    #[must_use]
     pub fn try_from_vec(data: Vec<u8>) -> Result<Self> {
         Self::try_from_vec_with_limits(data, BufferMetadata::default(), BufferLimits::default())
     }
@@ -110,7 +108,6 @@ impl MediaBuffer {
     /// # Errors
     ///
     /// Returns BufferTooLarge if the vector exceeds the configured size limit.
-    #[must_use]
     pub fn try_from_vec_with_limits(
         data: Vec<u8>,
         metadata: BufferMetadata,
@@ -128,7 +125,6 @@ impl MediaBuffer {
     /// # Errors
     ///
     /// Returns BufferTooLarge if the slice exceeds the default size limit.
-    #[must_use]
     pub fn try_copy_from_slice(data: &[u8]) -> Result<Self> {
         Self::try_copy_from_slice_with_limits(
             data,
@@ -142,7 +138,6 @@ impl MediaBuffer {
     /// # Errors
     ///
     /// Returns BufferTooLarge if the slice exceeds the configured size limit.
-    #[must_use]
     pub fn try_copy_from_slice_with_limits(
         data: &[u8],
         metadata: BufferMetadata,
