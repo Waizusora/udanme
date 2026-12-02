@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn parses_rice4_partition_geometry() {
-        let parsed = parse_residual_header(&[0b0000_0010], 0, 4096, 4).unwrap();
+        let parsed = parse_residual_header(&[0b0000_1000], 0, 4096, 4).unwrap();
         assert_eq!(parsed.coding_method(), FlacResidualCodingMethod::Rice4);
         assert_eq!(parsed.partition_order(), 2);
         assert_eq!(parsed.partition_count(), 4);
@@ -172,7 +172,7 @@ mod tests {
             Some(FlacResidualHeaderError::InvalidPartitionOrder),
         );
         assert_eq!(
-            parse_residual_header(&[0b0001_0000], 0, 512, 0).err(),
+            parse_residual_header(&[0b0000_1000], 0, 10, 0).err(),
             Some(FlacResidualHeaderError::InvalidPartitionOrder),
         );
         assert_eq!(
