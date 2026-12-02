@@ -1,0 +1,15 @@
+[package]
+name = "udanme-video"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Video frame formats and validated frame layouts for the udanme multimedia framework"
+
+[dependencies]
+udanme-core = { path = "../udanme-core" }
+
+[lints]
+workspace = true
