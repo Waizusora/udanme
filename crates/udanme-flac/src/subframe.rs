@@ -287,3 +287,115 @@ mod tests {
         );
     }
 }
+
+
+/// Errors produced while decoding constant or verbatim subframe payloads.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FlacSubframeDecodeError {
+    InvalidBlockSize,
+    UnsupportedSubframeType,
+    TruncatedInput,
+    SampleOverflow,
+}
+impl core::fmt::Display for FlacSubframeDecodeError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidBlockSize => "invalid FLAC subframe block size",
+            Self::UnsupportedSubframeType => "predictor subframe decoding is not implemented",
+            Self::TruncatedInput => "truncated FLAC subframe payload",
+            Self::SampleOverflow => "FLAC sample overflows signed 64-bit range",
+        })
+    }
+}
+impl std::error::Error for FlacSubframeDecodeError {}
+
+/// Decoded samples and the number of payload bits consumed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FlacSubframeSamples { samples: Vec<i64>, consumed_bits: usize }
+impl FlacSubframeSamples {
+    #[must_use] pub fn samples(&self) -> &[i64] { &self.samples }
+    #[must_use] pub const fn consumed_bits(&self) -> usize { self.consumed_bits }
+}
+
+/// Decode Constant or Verbatim payloads, restoring wasted least-significant bits.
+pub fn decode_constant_or_verbatim_subframe(
+    input: &[u8], bit_offset: usize, header: FlacSubframeHeader, block_size: u32,
+) -> Result<FlacSubframeSamples, FlacSubframeDecodeError> {
+    if block_size == 0 || block_size > 65_535 {
+        return Err(FlacSubframeDecodeError::InvalidBlockSize);
+    }
+    let count = match header.subframe_type() {
+        FlacSubframeType::Constant => 1,
+        FlacSubframeType::Verbatim => block_size,
+        _ => return Err(FlacSubframeDecodeError::UnsupportedSubframeType),
+    };
+    let width = header.effective_bits_per_sample() - header.wasted_bits();
+    if width == 0 || width > 33 { return Err(FlacSubframeDecodeError::SampleOverflow); }
+    let mut cursor = bit_offset;
+    let mut samples = Vec::with_capacity(block_size as usize);
+    for _ in 0..count {
+        let raw = read_payload_bits(input, &mut cursor, usize::from(width))?;
+        let sign = 1u64 << (width - 1);
+        let signed = if raw & sign == 0 { i128::from(raw) }
+            else { i128::from(raw) - (1i128 << width) };
+        let restored = signed.checked_mul(1i128 << header.wasted_bits())
+            .ok_or(FlacSubframeDecodeError::SampleOverflow)?;
+        samples.push(i64::try_from(restored)
+            .map_err(|_| FlacSubframeDecodeError::SampleOverflow)?);
+    }
+    if header.subframe_type() == FlacSubframeType::Constant {
+        samples.resize(block_size as usize, samples[0]);
+    }
+    Ok(FlacSubframeSamples { samples, consumed_bits: cursor - bit_offset })
+}
+
+fn read_payload_bits(input: &[u8], cursor: &mut usize, count: usize)
+    -> Result<u64, FlacSubframeDecodeError> {
+    let mut value = 0u64;
+    for _ in 0..count {
+        let byte = *input.get(*cursor / 8).ok_or(FlacSubframeDecodeError::TruncatedInput)?;
+        let bit = 7 - (*cursor % 8);
+        *cursor = cursor.checked_add(1).ok_or(FlacSubframeDecodeError::TruncatedInput)?;
+        value = (value << 1) | u64::from((byte >> bit) & 1);
+    }
+    Ok(value)
+}
+
+#[cfg(test)]
+mod payload_tests {
+    use super::*;
+    fn make_header(code: u8, wasted: Option<u8>, bits: u8) -> FlacSubframeHeader {
+        let mut bits_vec = vec![false];
+        for shift in (0..6).rev() { bits_vec.push((code >> shift) & 1 != 0); }
+        if let Some(n) = wasted {
+            bits_vec.push(true);
+            bits_vec.extend(core::iter::repeat_n(false, usize::from(n - 1)));
+            bits_vec.push(true);
+        } else { bits_vec.push(false); }
+        let mut bytes = vec![0; bits_vec.len().div_ceil(8)];
+        for (i, bit) in bits_vec.into_iter().enumerate() {
+            if bit { bytes[i / 8] |= 1 << (7 - i % 8); }
+        }
+        parse_subframe_header(&bytes, 0, FlacChannelAssignment::Independent(1), 0, bits).unwrap()
+    }
+    #[test]
+    fn constant_and_verbatim_decode_signed_samples() {
+        let h = make_header(0, None, 8);
+        assert_eq!(decode_constant_or_verbatim_subframe(&[0xfe], 0, h, 3).unwrap().samples(), &[-2,-2,-2]);
+        let h = make_header(1, None, 8);
+        assert_eq!(decode_constant_or_verbatim_subframe(&[0x01,0xff], 0, h, 2).unwrap().samples(), &[1,-1]);
+    }
+    #[test]
+    fn restores_wasted_bits_and_supports_bit_offset() {
+        let h = make_header(1, Some(2), 8);
+        assert_eq!(decode_constant_or_verbatim_subframe(&[0x3f,0xc0], 2, h, 2).unwrap().samples(), &[4,-4]);
+    }
+    #[test]
+    fn rejects_unsupported_truncated_and_invalid() {
+        let h = make_header(8, None, 16);
+        assert_eq!(decode_constant_or_verbatim_subframe(&[],0,h,1).err(),Some(FlacSubframeDecodeError::UnsupportedSubframeType));
+        let h = make_header(1, None, 16);
+        assert_eq!(decode_constant_or_verbatim_subframe(&[],0,h,1).err(),Some(FlacSubframeDecodeError::TruncatedInput));
+        assert_eq!(decode_constant_or_verbatim_subframe(&[],0,h,0).err(),Some(FlacSubframeDecodeError::InvalidBlockSize));
+    }
+}
