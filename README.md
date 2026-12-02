@@ -42,3 +42,4 @@ Codec and format specifications may have separate patent and implementation-lice
 - `udanme-audio`: PCM sample formats and RIFF/WAVE PCM reader/writer.
 - `udanme-video`: validated RGB24, RGBA, BGRA, and planar YUV420P frame layouts with explicit per-plane strides.
 - `udanme-container`: IVF container parsing and writing for VP8/VP9 elementary frame payloads; codec decoding/encoding remains out of scope.
+- `udanme-flac`: STREAMINFO/metadata parsing and frame-header CRC-8 validation; subframe decoding remains out of scope.
