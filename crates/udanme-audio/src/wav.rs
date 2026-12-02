@@ -2,7 +2,7 @@
 
 use udanme_core::{MediaBuffer, MediaError};
 
-use crate::{AudioSpec, PcmBuffer, PcmError, PcmResult, PcmSampleFormat};
+use crate::{AudioSpec, PcmBuffer, PcmError, PcmSampleFormat};
 
 /// Errors returned while reading or writing RIFF/WAVE files.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -22,7 +22,12 @@ pub enum WavError {
     /// The format encoding is not supported.
     UnsupportedEncoding(u16),
     /// The sample width is not supported for the selected encoding.
-    UnsupportedBitDepth { encoding: u16, bits_per_sample: u16 },
+    UnsupportedBitDepth {
+        /// WAVE format tag.
+        encoding: u16,
+        /// Declared bits per sample.
+        bits_per_sample: u16,
+    },
     /// The format chunk contains inconsistent values.
     InvalidFormat,
     /// The data length is not a whole number of audio frames.
@@ -254,7 +259,7 @@ mod tests {
     #[test]
     fn accepts_unknown_odd_sized_chunks() {
         let mut bytes = write_wav(&sample_pcm()).unwrap();
-        let chunk = [*b"JUNK", 1, 0, 0, 0, b'x', 0];
+        let chunk = [b'J', b'U', b'N', b'K', 1, 0, 0, 0, b'x', 0];
         bytes.splice(12..12, chunk);
         let riff_size = (bytes.len() - 8) as u32;
         bytes[4..8].copy_from_slice(&riff_size.to_le_bytes());
