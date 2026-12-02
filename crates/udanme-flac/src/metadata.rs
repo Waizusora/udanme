@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn skips_other_metadata() {
         let mut bytes = b"fLaC".to_vec();
-        bytes.extend_from_slice(&[0, 0, 0, 2, 7, 8]);
+        bytes.extend_from_slice(&[2, 0, 0, 2, 7, 8]);
         bytes.extend_from_slice(&file()[4..]);
         let (metadata, offset) = parse_metadata(&bytes).unwrap();
         assert_eq!(metadata.metadata_blocks(), 2);
@@ -242,9 +242,9 @@ mod tests {
     #[test]
     fn rejects_invalid_bits_per_sample() {
         let mut bytes = file();
-        let packed = u64::from_be_bytes(bytes[14..22].try_into().unwrap());
+        let packed = u64::from_be_bytes(bytes[18..26].try_into().unwrap());
         let invalid = (packed & !(0x1f << 36)) | (2u64 << 36);
-        bytes[14..22].copy_from_slice(&invalid.to_be_bytes());
+        bytes[18..26].copy_from_slice(&invalid.to_be_bytes());
         assert_eq!(parse_metadata(&bytes).err(), Some(FlacMetadataError::InvalidStreamInfo));
     }
 }

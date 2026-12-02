@@ -270,7 +270,7 @@ mod tests {
     }
 
     fn header() -> Vec<u8> {
-        let mut bytes = vec![0xff, 0xf8, 0x90, 0x18, 0];
+        let mut bytes = vec![0xff, 0xf8, 0xc0, 0x18, 0];
         let checksum = crc8(&bytes);
         bytes.push(checksum);
         bytes
