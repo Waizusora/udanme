@@ -21,17 +21,14 @@ jobs:
     steps:
       - name: Download source archive
         env:
-          GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           REVISION: ${{ github.sha }}
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            "https://api.github.com/repos/${REPOSITORY}/tarball/${REVISION}" \
+          curl --fail --location --silent --show-error --retry 3 \
+            "https://codeload.github.com/${REPOSITORY}/tar.gz/${REVISION}" \
             --output "${RUNNER_TEMP}/source.tar.gz"
-          mkdir -p "${GITHUB_WORKSPACE}"
+          tar -tzf "${RUNNER_TEMP}/source.tar.gz" >/dev/null
           tar -xzf "${RUNNER_TEMP}/source.tar.gz" \
             --strip-components=1 -C "${GITHUB_WORKSPACE}"
 
