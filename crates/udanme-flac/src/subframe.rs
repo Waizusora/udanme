@@ -1,0 +1,283 @@
+//! FLAC subframe-header parsing. Sample reconstruction is not included.
+
+use crate::FlacChannelAssignment;
+
+/// The coding method declared by a FLAC subframe header.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FlacSubframeType {
+    /// A single constant sample is stored for the whole block.
+    Constant,
+    /// Samples are stored verbatim without prediction.
+    Verbatim,
+    /// Fixed predictor with the contained prediction order (0 through 4).
+    Fixed { order: u8 },
+    /// Linear predictor with the contained prediction order (1 through 32).
+    LinearPredictive { order: u8 },
+}
+
+/// Parsed fields from one FLAC subframe header.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FlacSubframeHeader {
+    kind: FlacSubframeType,
+    wasted_bits: u8,
+    effective_bits: u8,
+    consumed_bits: usize,
+}
+
+impl FlacSubframeHeader {
+    /// Returns the subframe coding method.
+    #[must_use]
+    pub const fn subframe_type(self) -> FlacSubframeType { self.kind }
+    /// Returns the number of wasted least-significant bits per sample.
+    #[must_use]
+    pub const fn wasted_bits(self) -> u8 { self.wasted_bits }
+    /// Returns the sample width used to read this subframe, including side-channel extension.
+    #[must_use]
+    pub const fn effective_bits_per_sample(self) -> u8 { self.effective_bits }
+    /// Returns the number of bits consumed by this header, including the wasted-bits unary code.
+    #[must_use]
+    pub const fn consumed_bits(self) -> usize { self.consumed_bits }
+}
+
+/// Errors produced while parsing a FLAC subframe header.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FlacSubframeHeaderError {
+    /// The bit offset or input does not contain a complete header.
+    TruncatedInput,
+    /// The mandatory zero padding bit is set.
+    NonZeroPadding,
+    /// The subframe type code is reserved by the FLAC format.
+    ReservedType,
+    /// The channel index is outside the channel assignment.
+    InvalidChannelIndex,
+    /// The stream bit depth is outside the supported FLAC range.
+    InvalidBitDepth,
+    /// The wasted-bits count leaves no bits for sample data.
+    InvalidWastedBits,
+}
+
+impl core::fmt::Display for FlacSubframeHeaderError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::TruncatedInput => "truncated FLAC subframe header",
+            Self::NonZeroPadding => "non-zero FLAC subframe padding bit",
+            Self::ReservedType => "reserved FLAC subframe type",
+            Self::InvalidChannelIndex => "channel index is outside the channel assignment",
+            Self::InvalidBitDepth => "invalid FLAC sample bit depth",
+            Self::InvalidWastedBits => "invalid FLAC wasted-bits count",
+        })
+    }
+}
+
+impl std::error::Error for FlacSubframeHeaderError {}
+
+/// Returns the effective sample width for a channel in a FLAC channel assignment.
+///
+/// Stereo side channels require one additional bit. The channel index follows
+/// the subframe order defined by the frame channel assignment.
+///
+/// # Errors
+/// Returns an error for an invalid channel index or base sample width.
+pub fn effective_channel_bits(
+    assignment: FlacChannelAssignment,
+    channel_index: u8,
+    bits_per_sample: u8,
+) -> Result<u8, FlacSubframeHeaderError> {
+    if !(4..=32).contains(&bits_per_sample) {
+        return Err(FlacSubframeHeaderError::InvalidBitDepth);
+    }
+    let channels = match assignment {
+        FlacChannelAssignment::Independent(count) => count,
+        FlacChannelAssignment::LeftSide
+        | FlacChannelAssignment::RightSide
+        | FlacChannelAssignment::MidSide => 2,
+    };
+    if channel_index >= channels {
+        return Err(FlacSubframeHeaderError::InvalidChannelIndex);
+    }
+    let is_side = match assignment {
+        FlacChannelAssignment::Independent(_) => false,
+        FlacChannelAssignment::LeftSide => channel_index == 1,
+        FlacChannelAssignment::RightSide | FlacChannelAssignment::MidSide => channel_index == 0
+            && matches!(assignment, FlacChannelAssignment::RightSide),
+    } || matches!(assignment, FlacChannelAssignment::MidSide) && channel_index == 1;
+    Ok(bits_per_sample + u8::from(is_side))
+}
+
+/// Parses one FLAC subframe header from a bit-addressed frame payload.
+///
+/// Bits are read most-significant-bit first. `bit_offset` is relative to the
+/// first byte in `input`; it allows callers to parse successive subframes
+/// without copying or byte-aligning the frame payload.
+///
+/// # Errors
+/// Returns an error for reserved codes, invalid padding, truncated input,
+/// invalid channel metadata, or a wasted-bits count that consumes the sample width.
+pub fn parse_subframe_header(
+    input: &[u8],
+    bit_offset: usize,
+    assignment: FlacChannelAssignment,
+    channel_index: u8,
+    bits_per_sample: u8,
+) -> Result<FlacSubframeHeader, FlacSubframeHeaderError> {
+    let effective_bits = effective_channel_bits(assignment, channel_index, bits_per_sample)?;
+    let mut cursor = bit_offset;
+
+    if read_bit(input, &mut cursor)? {
+        return Err(FlacSubframeHeaderError::NonZeroPadding);
+    }
+    let type_code = read_bits(input, &mut cursor, 6)? as u8;
+    let kind = match type_code {
+        0 => FlacSubframeType::Constant,
+        1 => FlacSubframeType::Verbatim,
+        8..=12 => FlacSubframeType::Fixed { order: type_code - 8 },
+        32..=63 => FlacSubframeType::LinearPredictive { order: type_code - 31 },
+        _ => return Err(FlacSubframeHeaderError::ReservedType),
+    };
+
+    let has_wasted_bits = read_bit(input, &mut cursor)?;
+    let wasted_bits = if has_wasted_bits {
+        let mut zero_count = 0u8;
+        loop {
+            if read_bit(input, &mut cursor)? {
+                break;
+            }
+            zero_count = zero_count.checked_add(1)
+                .ok_or(FlacSubframeHeaderError::InvalidWastedBits)?;
+            if zero_count >= effective_bits {
+                return Err(FlacSubframeHeaderError::InvalidWastedBits);
+            }
+        }
+        zero_count.checked_add(1).ok_or(FlacSubframeHeaderError::InvalidWastedBits)?
+    } else {
+        0
+    };
+
+    if wasted_bits >= effective_bits {
+        return Err(FlacSubframeHeaderError::InvalidWastedBits);
+    }
+
+    Ok(FlacSubframeHeader {
+        kind,
+        wasted_bits,
+        effective_bits,
+        consumed_bits: cursor - bit_offset,
+    })
+}
+
+fn read_bit(input: &[u8], cursor: &mut usize) -> Result<bool, FlacSubframeHeaderError> {
+    let byte_index = *cursor / 8;
+    let bit_index = 7 - (*cursor % 8);
+    let byte = *input.get(byte_index).ok_or(FlacSubframeHeaderError::TruncatedInput)?;
+    *cursor = cursor.checked_add(1).ok_or(FlacSubframeHeaderError::TruncatedInput)?;
+    Ok((byte >> bit_index) & 1 != 0)
+}
+
+fn read_bits(
+    input: &[u8],
+    cursor: &mut usize,
+    count: usize,
+) -> Result<u64, FlacSubframeHeaderError> {
+    let mut value = 0u64;
+    for _ in 0..count {
+        value = (value << 1) | u64::from(read_bit(input, cursor)?);
+    }
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn packed(bits: &[bool]) -> Vec<u8> {
+        let mut bytes = vec![0; bits.len().div_ceil(8)];
+        for (index, bit) in bits.iter().copied().enumerate() {
+            if bit {
+                bytes[index / 8] |= 1 << (7 - index % 8);
+            }
+        }
+        bytes
+    }
+
+    fn header(type_code: u8, wasted_unary: Option<u8>) -> Vec<u8> {
+        let mut bits = vec![false];
+        for shift in (0..6).rev() {
+            bits.push((type_code >> shift) & 1 != 0);
+        }
+        if let Some(wasted) = wasted_unary {
+            bits.push(true);
+            bits.extend(core::iter::repeat_n(false, wasted - 1));
+            bits.push(true);
+        } else {
+            bits.push(false);
+        }
+        packed(&bits)
+    }
+
+    #[test]
+    fn parses_all_subframe_families() {
+        for (code, expected) in [
+            (0, FlacSubframeType::Constant),
+            (1, FlacSubframeType::Verbatim),
+            (8, FlacSubframeType::Fixed { order: 0 }),
+            (12, FlacSubframeType::Fixed { order: 4 }),
+            (32, FlacSubframeType::LinearPredictive { order: 1 }),
+            (63, FlacSubframeType::LinearPredictive { order: 32 }),
+        ] {
+            let parsed = parse_subframe_header(
+                &header(code, None), 0, FlacChannelAssignment::Independent(2), 0, 16,
+            ).unwrap();
+            assert_eq!(parsed.subframe_type(), expected);
+            assert_eq!(parsed.consumed_bits(), 8);
+        }
+    }
+
+    #[test]
+    fn parses_wasted_bits_and_non_aligned_offset() {
+        let mut bits = vec![true, false, false, false, false, false, false, false, true];
+        bits.extend([true, false, true]); // wasted flag, unary 0,1 => two wasted bits
+        let bytes = packed(&bits);
+        let parsed = parse_subframe_header(
+            &bytes, 1, FlacChannelAssignment::Independent(1), 0, 16,
+        ).unwrap();
+        assert_eq!(parsed.wasted_bits(), 2);
+        assert_eq!(parsed.consumed_bits(), 11);
+    }
+
+    #[test]
+    fn applies_side_channel_bit_depth_extension() {
+        let assignment = FlacChannelAssignment::MidSide;
+        assert_eq!(effective_channel_bits(assignment, 0, 16), Ok(16));
+        assert_eq!(effective_channel_bits(assignment, 1, 16), Ok(17));
+        assert_eq!(effective_channel_bits(FlacChannelAssignment::LeftSide, 1, 24), Ok(25));
+        assert_eq!(effective_channel_bits(FlacChannelAssignment::RightSide, 0, 24), Ok(25));
+    }
+
+    #[test]
+    fn rejects_reserved_codes_padding_and_invalid_wasted_bits() {
+        assert_eq!(
+            parse_subframe_header(&header(2, None), 0, FlacChannelAssignment::Independent(1), 0, 16).err(),
+            Some(FlacSubframeHeaderError::ReservedType),
+        );
+        assert_eq!(
+            parse_subframe_header(&[0x80], 0, FlacChannelAssignment::Independent(1), 0, 16).err(),
+            Some(FlacSubframeHeaderError::NonZeroPadding),
+        );
+        assert_eq!(
+            parse_subframe_header(&header(0, Some(16)), 0, FlacChannelAssignment::Independent(1), 0, 16).err(),
+            Some(FlacSubframeHeaderError::InvalidWastedBits),
+        );
+    }
+
+    #[test]
+    fn rejects_truncated_input_and_invalid_channels() {
+        assert_eq!(
+            parse_subframe_header(&[], 0, FlacChannelAssignment::Independent(1), 0, 16).err(),
+            Some(FlacSubframeHeaderError::TruncatedInput),
+        );
+        assert_eq!(
+            parse_subframe_header(&[0], 0, FlacChannelAssignment::Independent(1), 1, 16).err(),
+            Some(FlacSubframeHeaderError::InvalidChannelIndex),
+        );
+    }
+}
