@@ -223,9 +223,10 @@ mod tests {
 
     #[test]
     fn skips_other_metadata() {
-        let mut bytes = b"fLaC".to_vec();
-        bytes.extend_from_slice(&[2, 0, 0, 2, 7, 8]);
-        bytes.extend_from_slice(&file()[4..]);
+        let mut bytes = file();
+        // STREAMINFO is mandatory first; a final APPLICATION block follows it.
+        bytes[4] = 0;
+        bytes.extend_from_slice(&[0x82, 0, 0, 2, 7, 8]);
         let (metadata, offset) = parse_metadata(&bytes).unwrap();
         assert_eq!(metadata.metadata_blocks(), 2);
         assert_eq!(offset, bytes.len());
