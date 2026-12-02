@@ -35,3 +35,9 @@ Licensed under either of:
 at your option.
 
 Codec and format specifications may have separate patent and implementation-license considerations. The project's MIT license does not grant patent rights belonging to third parties. Each technology must be reviewed before inclusion or release.
+
+## Implemented foundations
+
+- `udanme-core`: bounded immutable media buffers and rational timestamps.
+- `udanme-audio`: PCM sample formats and RIFF/WAVE PCM reader/writer.
+- `udanme-video`: validated RGB24, RGBA, BGRA, and planar YUV420P frame layouts with explicit per-plane strides.
