@@ -1,7 +1,12 @@
 //! FLAC frame header parsing and CRC-8 validation.
 use super::metadata::FlacStreamInfo;
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub enum FlacBlockingStrategy { /// Frame-number based blocking. Fixed, /// Sample-number based blocking. Variable }
+pub enum FlacBlockingStrategy {
+ /// Frame-number based blocking.
+ Fixed,
+ /// Sample-number based blocking.
+ Variable,
+}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub struct FlacFrameHeader { strategy:FlacBlockingStrategy,number:u64,block:u32,rate:u32,channels:u8,bits:u8,size:usize }
 impl FlacFrameHeader {
@@ -55,7 +60,7 @@ fn utf8_number(b:&[u8],o:usize)->Result<(u64,usize),FlacFrameHeaderError>{
  let min=match n{2=>0x80,3=>0x800,4=>0x10000,5=>0x200000,6=>0x4000000,_=>0x80000000};
  if v<min||v>0xfffffffff{return Err(FlacFrameHeaderError::InvalidNumber)}Ok((v,end))
 }
-fn crc8(b:&[u8])->u8{let mut c=0;for x in b{c^=x;for _ in 0..8{c=if c&128!=0{(c<<1)^7}else{c<<1}}}c}
+fn crc8(b:&[u8])->u8{let mut c=0;for x in b{c^=*x;for _ in 0..8{c=if c&128!=0{(c<<1)^7}else{c<<1}}}c}
 #[cfg(test)] mod tests{
  use super::*;use crate::parse_metadata;
  fn info()->FlacStreamInfo{let mut v=b"fLaC".to_vec();v.extend_from_slice(&[0x80,0,0,34]);let mut d=[0u8;34];d[..2].copy_from_slice(&16u16.to_be_bytes());d[2..4].copy_from_slice(&4096u16.to_be_bytes());let p=(48000u64<<44)|(1u64<<41)|(15u64<<36);d[10..18].copy_from_slice(&p.to_be_bytes());v.extend_from_slice(&d);parse_metadata(&v).unwrap().0.stream_info()}
