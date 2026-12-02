@@ -11,6 +11,19 @@ pub enum FlacBlockingStrategy {
     Variable,
 }
 
+/// The channel coding mode declared by a FLAC frame header.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FlacChannelAssignment {
+    /// Independent channel coding; the contained value is the channel count.
+    Independent(u8),
+    /// Stereo decorrelation with the left channel stored as the first subframe.
+    LeftSide,
+    /// Stereo decorrelation with the right channel stored as the first subframe.
+    RightSide,
+    /// Stereo decorrelation with the mid channel stored as the first subframe.
+    MidSide,
+}
+
 /// Validated fields extracted from a FLAC frame header.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FlacFrameHeader {
@@ -18,6 +31,7 @@ pub struct FlacFrameHeader {
     number: u64,
     block: u32,
     rate: u32,
+    assignment: FlacChannelAssignment,
     channels: u8,
     bits: u8,
     size: usize,
@@ -36,6 +50,9 @@ impl FlacFrameHeader {
     /// Returns the sample rate in hertz.
     #[must_use]
     pub const fn sample_rate(self) -> u32 { self.rate }
+    /// Returns the channel coding assignment, preserving stereo decorrelation mode.
+    #[must_use]
+    pub const fn channel_assignment(self) -> FlacChannelAssignment { self.assignment }
     /// Returns the number of channels represented by the channel assignment.
     #[must_use]
     pub const fn channels(self) -> u8 { self.channels }
@@ -163,10 +180,18 @@ pub fn parse_frame_header(
         _ => return Err(FlacFrameHeaderError::InvalidBlockOrRate),
     };
 
-    let channels = match channel_code {
-        0..=7 => channel_code + 1,
-        8..=10 => 2,
+    let assignment = match channel_code {
+        0..=7 => FlacChannelAssignment::Independent(channel_code + 1),
+        8 => FlacChannelAssignment::LeftSide,
+        9 => FlacChannelAssignment::RightSide,
+        10 => FlacChannelAssignment::MidSide,
         _ => return Err(FlacFrameHeaderError::InvalidChannelOrSampleSize),
+    };
+    let channels = match assignment {
+        FlacChannelAssignment::Independent(count) => count,
+        FlacChannelAssignment::LeftSide
+        | FlacChannelAssignment::RightSide
+        | FlacChannelAssignment::MidSide => 2,
     };
     let bits = match sample_size_code {
         0 => stream_info.bits_per_sample(),
@@ -181,6 +206,11 @@ pub fn parse_frame_header(
 
     if sample_rate == 0 || sample_rate > 655_350 {
         return Err(FlacFrameHeaderError::InvalidBlockOrRate);
+    }
+    // FLAC fixed-block frame numbers are limited to 31 bits; variable-block
+    // sample numbers may use the full 36-bit UTF-8 integer representation.
+    if strategy == FlacBlockingStrategy::Fixed && number > 0x7fff_ffff {
+        return Err(FlacFrameHeaderError::InvalidNumber);
     }
     if channels != stream_info.channels()
         || bits != stream_info.bits_per_sample()
@@ -201,6 +231,7 @@ pub fn parse_frame_header(
         number,
         block: block_size,
         rate: sample_rate,
+        assignment,
         channels,
         bits,
         size: offset + 1,
@@ -282,8 +313,26 @@ mod tests {
         assert_eq!(header.block_size(), 4096);
         assert_eq!(header.sample_rate(), 48_000);
         assert_eq!(header.channels(), 2);
+        assert_eq!(header.channel_assignment(), FlacChannelAssignment::Independent(2));
         assert_eq!(header.bits_per_sample(), 16);
         assert_eq!(header.header_size(), 6);
+    }
+
+    #[test]
+    fn preserves_stereo_decorrelation_assignments() {
+        for (code, expected) in [
+            (8, FlacChannelAssignment::LeftSide),
+            (9, FlacChannelAssignment::RightSide),
+            (10, FlacChannelAssignment::MidSide),
+        ] {
+            let mut bytes = header();
+            bytes[3] = (code << 4) | (bytes[3] & 0x0f);
+            let checksum = crc8(&bytes[..5]);
+            bytes[5] = checksum;
+            let parsed = parse_frame_header(&bytes, stream_info()).unwrap();
+            assert_eq!(parsed.channel_assignment(), expected);
+            assert_eq!(parsed.channels(), 2);
+        }
     }
 
     #[test]
