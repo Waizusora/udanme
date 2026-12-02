@@ -234,14 +234,14 @@ mod tests {
 
     #[test]
     fn parses_wasted_bits_and_non_aligned_offset() {
-        let mut bits = vec![true, false, false, false, false, false, false, false, true];
-        bits.extend([true, false, true]); // wasted flag, unary 0,1 => two wasted bits
+        // Prefix bit, zero padding, type 0, wasted flag, unary 0,1.
+        let bits = vec![true, false, false, false, false, false, false, false, true, false, true];
         let bytes = packed(&bits);
         let parsed = parse_subframe_header(
             &bytes, 1, FlacChannelAssignment::Independent(1), 0, 16,
         ).unwrap();
         assert_eq!(parsed.wasted_bits(), 2);
-        assert_eq!(parsed.consumed_bits(), 11);
+        assert_eq!(parsed.consumed_bits(), 10);
     }
 
     #[test]
