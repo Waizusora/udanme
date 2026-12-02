@@ -16,5 +16,6 @@ pub use residual::{
 pub use subframe::{
     FlacSubframeHeader, FlacSubframeHeaderError, FlacSubframeType,
     FlacSubframeDecodeError, FlacSubframeSamples, decode_constant_or_verbatim_subframe,
+    decode_fixed_subframe,
     effective_channel_bits, parse_subframe_header,
 };

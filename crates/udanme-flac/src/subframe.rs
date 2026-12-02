@@ -300,6 +300,8 @@ pub enum FlacSubframeDecodeError {
     TruncatedInput,
     /// A decoded or wasted-bit-restored sample exceeds the supported signed range.
     SampleOverflow,
+    /// Residual data is malformed or inconsistent with the block geometry.
+    InvalidResidualData,
 }
 impl core::fmt::Display for FlacSubframeDecodeError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -308,6 +310,7 @@ impl core::fmt::Display for FlacSubframeDecodeError {
             Self::UnsupportedSubframeType => "predictor subframe decoding is not implemented",
             Self::TruncatedInput => "truncated FLAC subframe payload",
             Self::SampleOverflow => "FLAC sample overflows signed 64-bit range",
+            Self::InvalidResidualData => "invalid FLAC residual data",
         })
     }
 }
@@ -406,5 +409,136 @@ mod payload_tests {
         let h = make_header(1, None, 16);
         assert_eq!(decode_constant_or_verbatim_subframe(&[],0,h,1).err(),Some(FlacSubframeDecodeError::TruncatedInput));
         assert_eq!(decode_constant_or_verbatim_subframe(&[],0,h,0).err(),Some(FlacSubframeDecodeError::InvalidBlockSize));
+    }
+}
+
+
+/// Reconstructs a fixed-predictor subframe of order zero through four.
+/// bit_offset points to the first warm-up sample, after the parsed header.
+/// Returned samples include restored wasted bits; consumed_bits excludes the header.
+pub fn decode_fixed_subframe(
+    input: &[u8], bit_offset: usize, header: FlacSubframeHeader, block_size: u32,
+) -> Result<FlacSubframeSamples, FlacSubframeDecodeError> {
+    use crate::{parse_residual_header, parse_residual_partition, FlacResidualHeaderError, FlacResidualPartitionError};
+    if block_size == 0 || block_size > 65_535 {
+        return Err(FlacSubframeDecodeError::InvalidBlockSize);
+    }
+    let order = match header.subframe_type() {
+        FlacSubframeType::Fixed { order } if order <= 4 => order,
+        _ => return Err(FlacSubframeDecodeError::UnsupportedSubframeType),
+    };
+    if u32::from(order) > block_size { return Err(FlacSubframeDecodeError::InvalidBlockSize); }
+    let width = header.effective_bits_per_sample() - header.wasted_bits();
+    let mut cursor = bit_offset;
+    let mut samples = Vec::with_capacity(block_size as usize);
+    for _ in 0..order {
+        let raw = read_fixed_payload_bits(input, &mut cursor, usize::from(width))?;
+        samples.push(sign_extend_fixed_sample(raw, width));
+    }
+    let residual_header = parse_residual_header(input, cursor, block_size, order)
+        .map_err(|e| match e {
+            FlacResidualHeaderError::TruncatedInput => FlacSubframeDecodeError::TruncatedInput,
+            _ => FlacSubframeDecodeError::InvalidResidualData,
+        })?;
+    cursor = cursor.checked_add(residual_header.consumed_bits())
+        .ok_or(FlacSubframeDecodeError::SampleOverflow)?;
+    for partition in 0..residual_header.partition_count() {
+        let count = if partition == 0 { residual_header.first_partition_samples() }
+            else { residual_header.samples_per_partition() };
+        let decoded = parse_residual_partition(input, cursor, residual_header.coding_method(), count)
+            .map_err(|e| match e {
+                FlacResidualPartitionError::TruncatedInput => FlacSubframeDecodeError::TruncatedInput,
+                _ => FlacSubframeDecodeError::InvalidResidualData,
+            })?;
+        cursor = cursor.checked_add(decoded.consumed_bits())
+            .ok_or(FlacSubframeDecodeError::SampleOverflow)?;
+        for residual in decoded.values() {
+            let n = samples.len();
+            let s = |back: usize| i128::from(samples[n - back]);
+            let prediction = match order {
+                0 => 0,
+                1 => s(1),
+                2 => 2 * s(1) - s(2),
+                3 => 3 * s(1) - 3 * s(2) + s(3),
+                4 => 4 * s(1) - 6 * s(2) + 4 * s(3) - s(4),
+                _ => unreachable!(),
+            };
+            let value = prediction.checked_add(i128::from(*residual))
+                .ok_or(FlacSubframeDecodeError::SampleOverflow)?;
+            let min = -(1i128 << (width - 1));
+            let max = (1i128 << (width - 1)) - 1;
+            if value < min || value > max { return Err(FlacSubframeDecodeError::SampleOverflow); }
+            samples.push(i64::try_from(value).map_err(|_| FlacSubframeDecodeError::SampleOverflow)?);
+        }
+    }
+    if samples.len() != block_size as usize {
+        return Err(FlacSubframeDecodeError::InvalidResidualData);
+    }
+    let scale = 1i128 << header.wasted_bits();
+    for sample in &mut samples {
+        *sample = i64::try_from(i128::from(*sample) * scale)
+            .map_err(|_| FlacSubframeDecodeError::SampleOverflow)?;
+    }
+    Ok(FlacSubframeSamples { samples, consumed_bits: cursor - bit_offset })
+}
+
+fn read_fixed_payload_bits(input: &[u8], cursor: &mut usize, count: usize)
+    -> Result<u64, FlacSubframeDecodeError> {
+    let mut value = 0u64;
+    for _ in 0..count {
+        let byte = *input.get(*cursor / 8).ok_or(FlacSubframeDecodeError::TruncatedInput)?;
+        let bit = 7 - (*cursor % 8);
+        *cursor = cursor.checked_add(1).ok_or(FlacSubframeDecodeError::TruncatedInput)?;
+        value = (value << 1) | u64::from((byte >> bit) & 1);
+    }
+    Ok(value)
+}
+
+fn sign_extend_fixed_sample(value: u64, width: u8) -> i64 {
+    let sign = 1u64 << (width - 1);
+    if value & sign == 0 { value as i64 } else { (value as i64) - (1i64 << width) }
+}
+
+#[cfg(test)]
+mod fixed_predictor_tests {
+    use super::*;
+    fn pack(bits: &[bool]) -> Vec<u8> {
+        let mut out = vec![0; bits.len().div_ceil(8)];
+        for (i, bit) in bits.iter().copied().enumerate() {
+            if bit { out[i / 8] |= 1 << (7 - i % 8); }
+        }
+        out
+    }
+    fn push(value: u64, width: usize, out: &mut Vec<bool>) {
+        for shift in (0..width).rev() { out.push((value >> shift) & 1 != 0); }
+    }
+    fn header(order: u8, depth: u8) -> FlacSubframeHeader {
+        let mut b = vec![false];
+        push(u64::from(8 + order), 6, &mut b);
+        b.push(false);
+        parse_subframe_header(&pack(&b), 0, FlacChannelAssignment::Independent(1), 0, depth).unwrap()
+    }
+    fn residual(value: i8) -> Vec<bool> {
+        let mut b = vec![true, true, true, true];
+        push(8, 5, &mut b);
+        push(value as u8 as u64, 8, &mut b);
+        b
+    }
+    #[test]
+    fn reconstructs_all_fixed_orders() {
+        let expected: [&[i64]; 5] = [&[1], &[1,2], &[1,2,4], &[1,2,3,7], &[1,2,3,4,11]];
+        for order in 0..=4 {
+            let mut b = Vec::new();
+            for v in [1u64,2,3,4].iter().take(order as usize) { push(*v,8,&mut b); }
+            push(0,2,&mut b); push(0,4,&mut b); b.extend(residual(1));
+            let result = decode_fixed_subframe(&pack(&b),0,header(order,8),u32::from(order)+1).unwrap();
+            assert_eq!(result.samples(), expected[order as usize]);
+        }
+    }
+    #[test]
+    fn rejects_truncated_warmup_and_sample_overflow() {
+        assert_eq!(decode_fixed_subframe(&[],0,header(1,8),2).err(),Some(FlacSubframeDecodeError::TruncatedInput));
+        let mut b=Vec::new(); push(127,8,&mut b); push(0,2,&mut b); push(0,4,&mut b); b.extend(residual(1));
+        assert_eq!(decode_fixed_subframe(&pack(&b),0,header(1,8),2).err(),Some(FlacSubframeDecodeError::SampleOverflow));
     }
 }

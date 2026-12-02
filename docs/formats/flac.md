@@ -26,7 +26,7 @@ This document describes the current scope of `udanme-flac`. It is an incremental
    - Decodes escape-coded signed values, including zero-width all-zero partitions.
    - Bounds partition allocation and reports truncation and signed-value overflow.
 
-## Not implemented
+6. **Fixed-predictor reconstruction**\n   - Reconstructs predictor orders 0–4 from warm-up samples and residual partitions.\n   - Checks signed sample-width bounds and restores wasted bits after reconstruction.\n\n## Not implemented
 
 - Fixed-predictor sample reconstruction.
 - LPC coefficient parsing and sample reconstruction.
@@ -38,4 +38,4 @@ This document describes the current scope of `udanme-flac`. It is an incremental
 
 Parsing is incremental and bit-addressed. Each parser reports the number of bits or bytes consumed so callers can continue without assuming byte alignment. Malformed and truncated input is rejected with typed errors. Residual partitions are bounded to 65,535 samples per call.
 
-The next decoding work is fixed-predictor reconstruction and LPC coefficient/payload decoding, followed by stereo decorrelation and frame CRC-16 validation before claiming full-frame decode support.
+The next decoding work is LPC coefficient/payload decoding, followed by stereo decorrelation and frame CRC-16 validation before claiming full-frame decode support.
