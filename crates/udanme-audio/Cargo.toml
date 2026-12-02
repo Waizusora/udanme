@@ -1,0 +1,15 @@
+[package]
+name = "udanme-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "PCM audio formats and sample conversion for the udanme multimedia framework"
+
+[dependencies]
+udanme-core = { path = "../udanme-core" }
+
+[lints]
+workspace = true
