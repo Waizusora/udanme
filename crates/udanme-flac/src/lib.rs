@@ -22,7 +22,7 @@ pub use frame::{
     FlacBlockingStrategy, FlacChannelAssignment, FlacFrameHeader, FlacFrameHeaderError,
     parse_frame_header,
 };
-pub use metadata::{FlacMetadata, FlacMetadataBlock, FlacMetadataError, FlacSeekPoint, FlacStreamInfo, FlacVorbisComment, parse_metadata};
+pub use metadata::{FlacCueSheet, FlacCueSheetIndex, FlacCueSheetTrack, FlacMetadata, FlacMetadataBlock, FlacMetadataError, FlacPicture, FlacSeekPoint, FlacStreamInfo, FlacVorbisComment, parse_metadata};
 pub use residual::{
     FlacResidualCodingMethod, FlacResidualHeader, FlacResidualHeaderError,
     FlacResidualPartition, FlacResidualPartitionError, parse_residual_header,
