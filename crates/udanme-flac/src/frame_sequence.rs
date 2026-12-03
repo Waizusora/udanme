@@ -109,7 +109,7 @@ pub fn decode_frame_sequence(
 
     let final_frame = decode_frame(&input[frame_start..], stream_info)
         .map_err(FlacFrameSequenceError::Frame)?;
-    validate_successor(previous, final_frame.header().blocking_strategy(),
+    validate_frame_successor(previous, final_frame.header().blocking_strategy(),
         final_frame.header().coded_number(), final_frame.header().block_size())?;
     decoded_samples = decoded_samples.checked_add(u64::try_from(final_frame.block_size())
         .map_err(|_| FlacFrameSequenceError::TotalSamplesMismatch)?)

@@ -1,7 +1,7 @@
 //! Bounded incremental FLAC frame stream decoding.
 
 use crate::{
-    decode_frame, scan_frame_header_candidates, validate_frame_successor,
+    decode_frame, scan_frame_header_candidates, frame_sequence::validate_frame_successor,
     FlacDecodedFrame, FlacFrameHeader, FlacFrameSequenceError, FlacStreamInfo,
 };
 
