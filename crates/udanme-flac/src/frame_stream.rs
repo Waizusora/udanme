@@ -327,4 +327,16 @@ mod tests {
         let last = decoder.finish().unwrap();
         assert_eq!(last.block_size(), 1);
     }
+    #[test]
+    fn rejects_fixed_block_size_change_before_final_frame() {
+        let info = stream_info(64);
+        let mut decoder = FlacFrameStreamDecoder::new(info, 128).unwrap();
+        assert!(decoder.push(&frame(0)).unwrap().is_empty());
+        assert_eq!(decoder.push(&oversized_final_frame(1)).unwrap().len(), 1);
+        assert_eq!(
+            decoder.push(&frame(2)).err(),
+            Some(FlacFrameSequenceError::FixedBlockSizeChanged)
+        );
+    }
+
 }
