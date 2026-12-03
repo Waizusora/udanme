@@ -101,6 +101,12 @@ mod tests {
     use super::*;
     use md5::{Digest, Md5};
 
+    fn decode_hex(hex: &str) -> Vec<u8> {
+        hex.split_ascii_whitespace()
+            .map(|byte| u8::from_str_radix(byte, 16).expect("valid RFC hexadecimal byte"))
+            .collect()
+    }
+
     fn crc8(bytes: &[u8]) -> u8 {
         let mut crc = 0u8;
         for byte in bytes {
@@ -233,6 +239,90 @@ mod tests {
         assert_eq!(decoded.frames()[0].channel(0), Some(&[25_588][..]));
         assert_eq!(decoded.frames()[0].channel(1), Some(&[10_416][..]));
         assert_eq!(decoded.samples_per_channel(), 1);
+        assert_eq!(decoded.md5_status(), FlacMd5Status::Verified);
+    }
+
+    /// RFC 9639 Appendix D.2: metadata, fixed prediction, Rice residuals,
+    /// side-right stereo decorrelation, a short final frame, and STREAMINFO MD5.
+    #[test]
+    fn decodes_rfc_9639_appendix_d2_reference_file() {
+        let file = decode_hex(
+            "664c6143 00000022 00100010 00001700 00440ac4 42f00000 \
+             0013d5b0 564975e9 8b8d8b93 0422757b 81030300 00120000 \
+             00000000 00000000 00000000 00000010 0400003a 20000000 \
+             72656665 72656e63 65206c69 62464c41 4320312e 332e3320 \
+             32303139 30383034 01000000 0e000000 5449544c 453dd7a9 \
+             d79cd795 d79d8100 00060000 00000000 0000fff8 6998000f \
+             99120867 01623d14 42998f5d f70d6fe0 0c17caeb 21000ee7 \
+             a77a24a1 590c1217 b603097b 784faa9a 33d285e0 70ad5b1b \
+             4851b401 0d99d2cd 1a68f1e6 b810fff8 69180102 a402c382 \
+             c40bc14a 03ee48dd 03b67c13 30"
+        );
+
+        let decoded = decode_file(&file).unwrap();
+        let info = decoded.metadata().stream_info();
+
+        assert_eq!(info.sample_rate(), 44_100);
+        assert_eq!(info.channels(), 2);
+        assert_eq!(info.bits_per_sample(), 16);
+        assert_eq!(info.total_samples(), 19);
+        assert_eq!(decoded.metadata().metadata_blocks(), 4);
+        assert_eq!(decoded.frames().len(), 2);
+        assert_eq!(decoded.frames()[0].block_size(), 16);
+        assert_eq!(decoded.frames()[1].block_size(), 3);
+        assert_eq!(
+            decoded.frames()[0].channel(0),
+            Some(&[
+                10_372, 18_041, 14_942, 17_876, 15_627, 17_899, 16_242, 18_077,
+                16_824, 18_263, 17_295, -14_418, -15_201, -14_508, -15_195, -14_818,
+            ][..])
+        );
+        assert_eq!(
+            decoded.frames()[0].channel(1),
+            Some(&[
+                6_070, 10_545, 8_743, 10_449, 9_143, 10_463, 9_502, 10_569,
+                9_840, 10_680, 10_113, -8_428, -8_895, -8_476, -8_896, -8_653,
+            ][..])
+        );
+        assert_eq!(
+            decoded.frames()[1].channel(0),
+            Some(&[-15_486, -15_349, -16_054][..])
+        );
+        assert_eq!(
+            decoded.frames()[1].channel(1),
+            Some(&[-9_072, -8_958, -9_410][..])
+        );
+        assert_eq!(decoded.samples_per_channel(), 19);
+        assert_eq!(decoded.md5_status(), FlacMd5Status::Verified);
+    }
+
+    /// RFC 9639 Appendix D.3: 8-bit mono LPC order 3, partitioned Rice
+    /// residuals, escape-coded residuals, and STREAMINFO MD5.
+    #[test]
+    fn decodes_rfc_9639_appendix_d3_reference_file() {
+        let file = decode_hex(
+            "664c6143 80000022 10001000 00001f00 001f07d0 00700000 \
+             0018f8f9 e396f5cb cfc6dc80 7f997790 6b32fff8 68020017 \
+             e944004f 6f313d10 47d227cb 6d090831 452bdc28 22228057 a3"
+        );
+
+        let decoded = decode_file(&file).unwrap();
+        let info = decoded.metadata().stream_info();
+
+        assert_eq!(info.sample_rate(), 32_000);
+        assert_eq!(info.channels(), 1);
+        assert_eq!(info.bits_per_sample(), 8);
+        assert_eq!(info.total_samples(), 24);
+        assert_eq!(decoded.frames().len(), 1);
+        assert_eq!(decoded.frames()[0].block_size(), 24);
+        assert_eq!(
+            decoded.frames()[0].channel(0),
+            Some(&[
+                0, 79, 111, 78, 8, -61, -90, -68, -13, 42, 67, 53,
+                13, -27, -46, -38, -12, 14, 24, 19, 6, -4, -5, 0,
+            ][..])
+        );
+        assert_eq!(decoded.samples_per_channel(), 24);
         assert_eq!(decoded.md5_status(), FlacMd5Status::Verified);
     }
 
