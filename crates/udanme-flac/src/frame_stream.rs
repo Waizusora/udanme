@@ -314,7 +314,6 @@ mod tests {
         );
     }
 
-}
     #[test]
     fn emits_shorter_final_frame_for_fixed_block_stream() {
         let info = stream_info(17);
@@ -328,4 +327,4 @@ mod tests {
         let last = decoder.finish().unwrap();
         assert_eq!(last.block_size(), 1);
     }
-
+}
