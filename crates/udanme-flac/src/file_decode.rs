@@ -270,6 +270,16 @@ mod tests {
         assert_eq!(info.bits_per_sample(), 16);
         assert_eq!(info.total_samples(), 19);
         assert_eq!(decoded.metadata().metadata_blocks(), 4);
+        let seek_points = decoded.metadata().seek_table().unwrap();
+        assert_eq!(seek_points.len(), 1);
+        assert_eq!(seek_points[0].sample_number(), 0);
+        assert_eq!(seek_points[0].stream_offset(), 0);
+        assert_eq!(seek_points[0].frame_samples(), 16);
+        let (vendor, comments) = decoded.metadata().vorbis_comment().unwrap();
+        assert_eq!(vendor, "reference libFLAC 1.3.3 20190804");
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0].name(), "TITLE");
+        assert_eq!(comments[0].value(), "שלום");
         assert_eq!(decoded.frames().len(), 2);
         assert_eq!(decoded.frames()[0].block_size(), 16);
         assert_eq!(decoded.frames()[1].block_size(), 3);
