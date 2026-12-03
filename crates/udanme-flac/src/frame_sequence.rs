@@ -79,7 +79,10 @@ pub fn decode_frame_sequence(
     let mut decoded_samples = 0u64;
     let mut previous = None;
 
-    for candidate in candidates.iter().filter(|candidate| candidate.offset() > frame_start) {
+    for candidate in &candidates {
+        if candidate.offset() <= frame_start {
+            continue;
+        }
         let span = &input[frame_start..candidate.offset()];
         let Ok(frame) = decode_frame(span, stream_info) else {
             continue;
