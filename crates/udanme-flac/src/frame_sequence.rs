@@ -18,6 +18,8 @@ pub enum FlacFrameSequenceError {
     BlockingStrategyChanged,
     /// Frame numbers or sample numbers are not contiguous.
     DiscontinuousNumbering,
+    /// A non-final frame is smaller than STREAMINFO minimum block size.
+    NonFinalBlockTooSmall,
     /// A fixed-block frame is followed by a different block size.
     FixedBlockSizeChanged,
     /// The decoded sample count differs from non-zero STREAMINFO total_samples.
@@ -38,6 +40,7 @@ impl core::fmt::Display for FlacFrameSequenceError {
             Self::Frame(error) => write!(f, "FLAC frame sequence: {error}"),
             Self::BlockingStrategyChanged => f.write_str("FLAC blocking strategy changed within stream"),
             Self::DiscontinuousNumbering => f.write_str("FLAC frame or sample numbering is discontinuous"),
+            Self::NonFinalBlockTooSmall => f.write_str("non-final FLAC frame is smaller than STREAMINFO minimum block size"),
             Self::FixedBlockSizeChanged => f.write_str("fixed-block FLAC frame size changed before end of stream"),
             Self::TotalSamplesMismatch => f.write_str("decoded sample count differs from STREAMINFO"),
             Self::InvalidBufferLimit => f.write_str("FLAC stream buffer limit must be non-zero"),
@@ -57,7 +60,9 @@ impl std::error::Error for FlacFrameSequenceError {}
 /// complete frame, including subframes, alignment padding, and CRC-16. This
 /// rejects ordinary sync-like patterns embedded in coded audio payloads.
 ///
-/// Every frame must use the same blocking strategy. Fixed-block streams must
+/// Every non-final frame must meet STREAMINFO's minimum block size; the final
+frame is exempt and may be smaller. Every frame must use the same blocking
+strategy. Fixed-block streams must
 /// increment frame numbers by one and keep the preceding frame's block size
 /// equal to the following frame's block size; this permits a shorter final
 /// frame. Variable-block streams must increment coded sample numbers by the
@@ -97,6 +102,9 @@ pub fn decode_frame_sequence(
             continue;
         };
 
+        if frame.block_size() < u32::from(stream_info.min_block_size()) {
+            return Err(FlacFrameSequenceError::NonFinalBlockTooSmall);
+        }
         validate_frame_successor(previous, frame.header().blocking_strategy(), frame.header().coded_number(),
             frame.header().block_size())?;
         decoded_samples = decoded_samples.checked_add(u64::try_from(frame.block_size())
@@ -159,10 +167,14 @@ mod tests {
     use crate::parse_metadata;
 
     fn stream_info(total_samples: u64) -> FlacStreamInfo {
+        stream_info_with_minimum(total_samples, 16)
+    }
+
+    fn stream_info_with_minimum(total_samples: u64, minimum: u16) -> FlacStreamInfo {
         let mut bytes = b"fLaC".to_vec();
         bytes.extend_from_slice(&[0x80, 0, 0, 34]);
         let mut data = [0u8; 34];
-        data[..2].copy_from_slice(&16u16.to_be_bytes());
+        data[..2].copy_from_slice(&minimum.to_be_bytes());
         data[2..4].copy_from_slice(&4096u16.to_be_bytes());
         let packed = (48_000u64 << 44) | (15u64 << 36) | total_samples;
         data[10..18].copy_from_slice(&packed.to_be_bytes());
@@ -268,3 +280,14 @@ mod tests {
         assert!(decode_frame_sequence(&input, stream_info(0)).is_err());
     }
 }
+    #[test]
+    fn rejects_a_short_non_final_frame_but_allows_a_short_final_frame() {
+        let info = stream_info_with_minimum(32, 32);
+        let mut input = frame(0, false, false);
+        input.extend_from_slice(&frame(1, false, false));
+        assert_eq!(
+            decode_frame_sequence(&input, info).err(),
+            Some(FlacFrameSequenceError::NonFinalBlockTooSmall)
+        );
+    }
+
