@@ -64,10 +64,7 @@ jobs:
           mkdir -p "${root}/upstream"
           curl --fail --location --silent --show-error --retry 3 \
             "${base}/LICENSE.txt" --output "${root}/upstream/LICENSE.txt"
-          curl --fail --location --silent --show-error --retry 3 \
-            "${base}/README.txt" --output "${root}/upstream/README.txt"
           test "$(git hash-object "${root}/upstream/LICENSE.txt")" = "0e259d42c996742e9e3cba14c677129b2c1b6311"
-          test "$(git hash-object "${root}/upstream/README.txt")" = "7fc6c9996b78a08b1e7c39d9652ae51d032075c6"
 
       - name: Run differential and malformed corpus tests
         env:
