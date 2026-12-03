@@ -79,6 +79,16 @@ pub fn decode_frame_sequence(
     input: &[u8],
     stream_info: FlacStreamInfo,
 ) -> Result<Vec<FlacDecodedFrame>, FlacFrameSequenceError> {
+    decode_frame_sequence_with_offsets(input, stream_info).map(|frames| {
+        frames.into_iter().map(|(_, frame)| frame).collect()
+    })
+}
+
+/// Decodes a complete frame sequence and retains each frame's byte offset.
+pub(crate) fn decode_frame_sequence_with_offsets(
+    input: &[u8],
+    stream_info: FlacStreamInfo,
+) -> Result<Vec<(usize, FlacDecodedFrame)>, FlacFrameSequenceError> {
     if input.is_empty() {
         return Err(FlacFrameSequenceError::EmptyInput);
     }
@@ -118,7 +128,7 @@ pub fn decode_frame_sequence(
             .map_err(|_| FlacFrameSequenceError::TotalSamplesMismatch)?)
             .ok_or(FlacFrameSequenceError::TotalSamplesMismatch)?;
         previous = Some(frame.header());
-        frames.push(frame);
+        frames.push((frame_start, frame));
         frame_start = candidate.offset();
     }
 
@@ -138,7 +148,7 @@ pub fn decode_frame_sequence(
     decoded_samples = decoded_samples.checked_add(u64::try_from(final_frame.block_size())
         .map_err(|_| FlacFrameSequenceError::TotalSamplesMismatch)?)
         .ok_or(FlacFrameSequenceError::TotalSamplesMismatch)?;
-    frames.push(final_frame);
+    frames.push((frame_start, final_frame));
 
     if stream_info.total_samples() != 0 && decoded_samples != stream_info.total_samples() {
         return Err(FlacFrameSequenceError::TotalSamplesMismatch);
