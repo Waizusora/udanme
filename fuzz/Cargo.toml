@@ -31,3 +31,6 @@ path = "fuzz_targets/frame_header.rs"
 test = false
 doc = false
 bench = false
+
+[workspace]
+members = ["."]
