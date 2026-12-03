@@ -104,7 +104,9 @@ impl std::error::Error for FlacFrameHeaderError {}
 
 /// Parses one FLAC frame header, validates its CRC-8, and checks STREAMINFO.
 ///
-/// This function does not decode subframes or validate the frame CRC-16.
+/// This function does not decode subframes or validate the frame CRC-16. The
+minimum STREAMINFO block size is checked by sequence decoders because the
+last frame is explicitly exempt from that minimum.
 ///
 /// # Errors
 /// Returns an error for malformed codes, truncated input, CRC mismatch, or
@@ -215,7 +217,6 @@ pub fn parse_frame_header(
     if channels != stream_info.channels()
         || bits != stream_info.bits_per_sample()
         || sample_rate != stream_info.sample_rate()
-        || block_size < u32::from(stream_info.min_block_size())
         || block_size > u32::from(stream_info.max_block_size())
     {
         return Err(FlacFrameHeaderError::StreamInfoMismatch);
