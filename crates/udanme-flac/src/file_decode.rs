@@ -184,6 +184,17 @@ mod tests {
         file
     }
 
+    fn file_with_seek_point(sample_number: u64, stream_offset: u64, frame_samples: u16) -> Vec<u8> {
+        let mut file = valid_file();
+        file[4] = 0x00; // STREAMINFO is followed by SEEKTABLE.
+        let mut seek_block = vec![0x83, 0, 0, 18];
+        seek_block.extend_from_slice(&sample_number.to_be_bytes());
+        seek_block.extend_from_slice(&stream_offset.to_be_bytes());
+        seek_block.extend_from_slice(&frame_samples.to_be_bytes());
+        file.splice(42..42, seek_block);
+        file
+    }
+
     #[test]
     fn decodes_complete_file_and_verifies_pcm_md5() {
         let decoded = decode_file(&valid_file()).unwrap();
@@ -192,6 +203,38 @@ mod tests {
         assert_eq!(decoded.frames()[0].channel(0).unwrap(), &[0; 16]);
         assert_eq!(decoded.samples_per_channel(), 16);
         assert_eq!(decoded.md5_status(), FlacMd5Status::Verified);
+    }
+
+    #[test]
+    fn validates_seek_table_and_locates_samples_within_decoded_frames() {
+        let decoded = decode_file(&file_with_seek_point(0, 0, 16)).unwrap();
+        assert_eq!(decoded.frame_stream_offset(0), Some(0));
+        let first = decoded.seek_sample(0).unwrap();
+        assert_eq!(first.frame_index(), 0);
+        assert_eq!(first.sample_offset(), 0);
+        assert_eq!(first.frame_sample_start(), 0);
+        assert_eq!(first.frame_stream_offset(), 0);
+        let last = decoded.seek_sample(15).unwrap();
+        assert_eq!(last.frame_index(), 0);
+        assert_eq!(last.sample_offset(), 15);
+        assert_eq!(decoded.seek_sample(16), None);
+        assert_eq!(decoded.frame_stream_offset(1), None);
+    }
+
+    #[test]
+    fn rejects_seek_points_that_do_not_match_verified_frames() {
+        assert_eq!(
+            decode_file(&file_with_seek_point(0, 1, 16)).err(),
+            Some(FlacFileDecodeError::Seek(FlacSeekIndexError::InvalidFrameOffset))
+        );
+        assert_eq!(
+            decode_file(&file_with_seek_point(1, 0, 16)).err(),
+            Some(FlacFileDecodeError::Seek(FlacSeekIndexError::InvalidSampleNumber))
+        );
+        assert_eq!(
+            decode_file(&file_with_seek_point(0, 0, 15)).err(),
+            Some(FlacFileDecodeError::Seek(FlacSeekIndexError::InvalidFrameSampleCount))
+        );
     }
 
     #[test]
