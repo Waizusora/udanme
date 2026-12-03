@@ -6,7 +6,12 @@ pub enum FlacFrameCrcError {
     /// The input is too short to contain a frame header and a two-byte footer.
     TruncatedFrame,
     /// The stored big-endian footer checksum differs from the calculated CRC.
-    Mismatch { expected: u16, calculated: u16 },
+    Mismatch {
+        /// The checksum stored in the final two frame bytes.
+        expected: u16,
+        /// The checksum calculated over all preceding frame bytes.
+        calculated: u16,
+    },
 }
 
 impl core::fmt::Display for FlacFrameCrcError {
