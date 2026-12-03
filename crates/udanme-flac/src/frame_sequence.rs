@@ -61,13 +61,12 @@ impl std::error::Error for FlacFrameSequenceError {}
 /// rejects ordinary sync-like patterns embedded in coded audio payloads.
 ///
 /// Every non-final frame must meet STREAMINFO's minimum block size; the final
-frame is exempt and may be smaller. Every frame must use the same blocking
-strategy. Fixed-block streams must
-/// increment frame numbers by one and keep the preceding frame's block size
-/// equal to the following frame's block size; this permits a shorter final
-/// frame. Variable-block streams must increment coded sample numbers by the
-/// preceding frame's block size. When STREAMINFO declares a non-zero total
-/// sample count, the decoded sequence must account for it exactly.
+/// frame is exempt and may be smaller. Every frame must use the same blocking
+/// strategy. Fixed-block streams must keep all non-final block sizes equal,
+/// increment frame numbers by one, and must not have a final block larger than
+/// the preceding block. Variable-block streams must increment coded sample
+/// numbers by the preceding frame's block size. When STREAMINFO declares a
+/// non-zero total sample count, the decoded sequence must account for it exactly.
 ///
 /// This function decodes the entire supplied frame region; it does not parse
 /// metadata, tolerate leading/trailing tags, or provide incremental streaming.
@@ -123,6 +122,13 @@ pub fn decode_frame_sequence(
 
     let final_frame = decode_frame(&input[frame_start..], stream_info)
         .map_err(FlacFrameSequenceError::Frame)?;
+    if let Some(previous) = previous {
+        if final_frame.header().blocking_strategy() == FlacBlockingStrategy::Fixed
+            && final_frame.block_size() > previous.block_size()
+        {
+            return Err(FlacFrameSequenceError::FixedBlockSizeChanged);
+        }
+    }
     validate_frame_successor(previous, final_frame.header().blocking_strategy(),
         final_frame.header().coded_number())?;
     decoded_samples = decoded_samples.checked_add(u64::try_from(final_frame.block_size())
