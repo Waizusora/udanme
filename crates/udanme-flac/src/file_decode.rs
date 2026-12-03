@@ -102,9 +102,12 @@ mod tests {
     use md5::{Digest, Md5};
 
     fn decode_hex(hex: &str) -> Vec<u8> {
-        hex.split_ascii_whitespace()
-            .map(|byte| u8::from_str_radix(byte, 16).expect("valid RFC hexadecimal byte"))
-            .collect()
+        let digits: Vec<u8> = hex.bytes().filter(|byte| !byte.is_ascii_whitespace()).collect();
+        assert_eq!(digits.len() % 2, 0, "RFC hexadecimal fixture has an odd digit count");
+        digits.chunks_exact(2).map(|pair| {
+            let pair = core::str::from_utf8(pair).expect("RFC hexadecimal digits are ASCII");
+            u8::from_str_radix(pair, 16).expect("valid RFC hexadecimal byte")
+        }).collect()
     }
 
     fn crc8(bytes: &[u8]) -> u8 {
