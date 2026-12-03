@@ -72,7 +72,7 @@ impl std::error::Error for FlacFileDecodeError {}
 ///
 /// This convenience API retains all decoded frames in the returned value.
 /// Applications that need bounded pending-input buffering without retaining
-/// the complete decoded output should use `FlacFrameStreamDecoder` directly
+/// the complete decoded output should use `crate::FlacFrameStreamDecoder` directly
 /// after parsing metadata.
 ///
 /// # Errors
