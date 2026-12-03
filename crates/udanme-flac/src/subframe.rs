@@ -542,3 +542,298 @@ mod fixed_predictor_tests {
         assert_eq!(decode_fixed_subframe(&pack(&b),0,header(1,8),2).err(),Some(FlacSubframeDecodeError::SampleOverflow));
     }
 }
+
+
+/// Reconstructs a linear-predictive (LPC) subframe of order one through 32.
+///
+/// The bit offset points to the first warm-up sample, immediately after the
+/// parsed subframe header. Coefficient precision, signed quantization shift,
+/// coefficients, and residual partitions are read MSB-first. Returned samples
+/// include restored wasted bits; consumed_bits excludes the subframe header.
+///
+/// # Errors
+/// Returns an error for an unsupported subframe type, invalid block geometry,
+/// reserved coefficient precision, truncated data, malformed residual data,
+/// or arithmetic/sample-width overflow.
+pub fn decode_lpc_subframe(
+    input: &[u8],
+    bit_offset: usize,
+    header: FlacSubframeHeader,
+    block_size: u32,
+) -> Result<FlacSubframeSamples, FlacSubframeDecodeError> {
+    use crate::{
+        parse_residual_header, parse_residual_partition, FlacResidualHeaderError,
+        FlacResidualPartitionError,
+    };
+
+    if block_size == 0 || block_size > 65_535 {
+        return Err(FlacSubframeDecodeError::InvalidBlockSize);
+    }
+    let order = match header.subframe_type() {
+        FlacSubframeType::LinearPredictive { order } if (1..=32).contains(&order) => order,
+        _ => return Err(FlacSubframeDecodeError::UnsupportedSubframeType),
+    };
+    if u32::from(order) >= block_size {
+        return Err(FlacSubframeDecodeError::InvalidBlockSize);
+    }
+
+    let width = header.effective_bits_per_sample() - header.wasted_bits();
+    if !(1..=33).contains(&width) {
+        return Err(FlacSubframeDecodeError::SampleOverflow);
+    }
+
+    let mut cursor = bit_offset;
+    let mut samples = Vec::with_capacity(block_size as usize);
+
+    // LPC warm-up samples use the subframe's effective width after wasted bits.
+    for _ in 0..order {
+        let raw = read_lpc_bits(input, &mut cursor, usize::from(width))?;
+        samples.push(sign_extend_lpc(raw, width));
+    }
+
+    // The four-bit field stores precision minus one; 0b1111 is reserved.
+    let precision_code = read_lpc_bits(input, &mut cursor, 4)? as u8;
+    if precision_code == 0x0f {
+        return Err(FlacSubframeDecodeError::InvalidResidualData);
+    }
+    let precision = precision_code + 1;
+
+    // Quantization shift is a signed five-bit two's-complement value.
+    let shift_raw = read_lpc_bits(input, &mut cursor, 5)? as u8;
+    let quantization_shift = if shift_raw & 0x10 == 0 {
+        i8::try_from(shift_raw).map_err(|_| FlacSubframeDecodeError::SampleOverflow)?
+    } else {
+        i8::try_from(i16::from(shift_raw) - 32)
+            .map_err(|_| FlacSubframeDecodeError::SampleOverflow)?
+    };
+
+    let mut coefficients = Vec::with_capacity(usize::from(order));
+    for _ in 0..order {
+        let raw = read_lpc_bits(input, &mut cursor, usize::from(precision))?;
+        coefficients.push(sign_extend_lpc(raw, precision));
+    }
+
+    let residual_header = parse_residual_header(input, cursor, block_size, order)
+        .map_err(|error| match error {
+            FlacResidualHeaderError::TruncatedInput => FlacSubframeDecodeError::TruncatedInput,
+            _ => FlacSubframeDecodeError::InvalidResidualData,
+        })?;
+    cursor = cursor.checked_add(residual_header.consumed_bits())
+        .ok_or(FlacSubframeDecodeError::SampleOverflow)?;
+
+    for partition in 0..residual_header.partition_count() {
+        let count = if partition == 0 {
+            residual_header.first_partition_samples()
+        } else {
+            residual_header.samples_per_partition()
+        };
+        let decoded = parse_residual_partition(
+            input, cursor, residual_header.coding_method(), count,
+        ).map_err(|error| match error {
+            FlacResidualPartitionError::TruncatedInput => FlacSubframeDecodeError::TruncatedInput,
+            _ => FlacSubframeDecodeError::InvalidResidualData,
+        })?;
+        cursor = cursor.checked_add(decoded.consumed_bits())
+            .ok_or(FlacSubframeDecodeError::SampleOverflow)?;
+
+        for residual in decoded.values() {
+            let sample_index = samples.len();
+            let mut prediction = 0i128;
+            for (coefficient_index, coefficient) in coefficients.iter().enumerate() {
+                let previous = i128::from(samples[sample_index - coefficient_index - 1]);
+                let term = i128::from(*coefficient).checked_mul(previous)
+                    .ok_or(FlacSubframeDecodeError::SampleOverflow)?;
+                prediction = prediction.checked_add(term)
+                    .ok_or(FlacSubframeDecodeError::SampleOverflow)?;
+            }
+
+            // Positive shifts are arithmetic right shifts; negative shifts are
+            // checked left shifts. The five-bit signed field bounds magnitude to 16.
+            prediction = if quantization_shift >= 0 {
+                prediction >> u32::try_from(quantization_shift)
+                    .map_err(|_| FlacSubframeDecodeError::SampleOverflow)?
+            } else {
+                let left = u32::try_from(-i16::from(quantization_shift))
+                    .map_err(|_| FlacSubframeDecodeError::SampleOverflow)?;
+                prediction.checked_mul(1i128 << left)
+                    .ok_or(FlacSubframeDecodeError::SampleOverflow)?
+            };
+
+            let value = prediction.checked_add(i128::from(*residual))
+                .ok_or(FlacSubframeDecodeError::SampleOverflow)?;
+            let minimum = -(1i128 << (width - 1));
+            let maximum = (1i128 << (width - 1)) - 1;
+            if value < minimum || value > maximum {
+                return Err(FlacSubframeDecodeError::SampleOverflow);
+            }
+            samples.push(i64::try_from(value)
+                .map_err(|_| FlacSubframeDecodeError::SampleOverflow)?);
+        }
+    }
+
+    if samples.len() != block_size as usize {
+        return Err(FlacSubframeDecodeError::InvalidResidualData);
+    }
+
+    let scale = 1i128 << header.wasted_bits();
+    for sample in &mut samples {
+        let restored = i128::from(*sample).checked_mul(scale)
+            .ok_or(FlacSubframeDecodeError::SampleOverflow)?;
+        *sample = i64::try_from(restored)
+            .map_err(|_| FlacSubframeDecodeError::SampleOverflow)?;
+    }
+
+    Ok(FlacSubframeSamples { samples, consumed_bits: cursor - bit_offset })
+}
+
+fn read_lpc_bits(
+    input: &[u8],
+    cursor: &mut usize,
+    count: usize,
+) -> Result<u64, FlacSubframeDecodeError> {
+    let mut value = 0u64;
+    for _ in 0..count {
+        let byte = *input.get(*cursor / 8)
+            .ok_or(FlacSubframeDecodeError::TruncatedInput)?;
+        let bit_index = 7 - (*cursor % 8);
+        *cursor = cursor.checked_add(1)
+            .ok_or(FlacSubframeDecodeError::SampleOverflow)?;
+        value = (value << 1) | u64::from((byte >> bit_index) & 1);
+    }
+    Ok(value)
+}
+
+fn sign_extend_lpc(value: u64, width: u8) -> i64 {
+    let sign = 1u64 << (width - 1);
+    if value & sign == 0 {
+        value as i64
+    } else {
+        (value as i64) - (1i64 << width)
+    }
+}
+
+#[cfg(test)]
+mod lpc_predictor_tests {
+    use super::*;
+
+    fn pack(bits: &[bool]) -> Vec<u8> {
+        let mut output = vec![0; bits.len().div_ceil(8)];
+        for (index, bit) in bits.iter().copied().enumerate() {
+            if bit {
+                output[index / 8] |= 1 << (7 - index % 8);
+            }
+        }
+        output
+    }
+
+    fn push(value: u64, width: usize, bits: &mut Vec<bool>) {
+        for shift in (0..width).rev() {
+            bits.push((value >> shift) & 1 != 0);
+        }
+    }
+
+    fn header(order: u8, depth: u8) -> FlacSubframeHeader {
+        let mut bits = vec![false];
+        push(u64::from(31 + order), 6, &mut bits);
+        bits.push(false);
+        parse_subframe_header(
+            &pack(&bits), 0, FlacChannelAssignment::Independent(1), 0, depth,
+        ).unwrap()
+    }
+
+    // One Rice4 partition, parameter zero, one residual encoded as signed zero.
+    fn zero_residual_header_and_value(bits: &mut Vec<bool>) {
+        push(0, 2, bits); // Rice4
+        push(0, 4, bits); // partition order zero
+        push(0, 4, bits); // Rice parameter zero
+        bits.push(true);  // unary quotient zero
+    }
+
+    #[test]
+    fn reconstructs_order_one_with_positive_and_negative_quantization_shift() {
+        // Warm-up 10, precision=2, shift=0, coefficient=2, residual=0 => 20.
+        let mut bits = Vec::new();
+        push(10, 8, &mut bits);
+        push(1, 4, &mut bits);
+        push(0, 5, &mut bits);
+        push(2, 2, &mut bits);
+        zero_residual_header_and_value(&mut bits);
+        assert_eq!(
+            decode_lpc_subframe(&pack(&bits), 0, header(1, 8), 2).unwrap().samples(),
+            &[10, 20],
+        );
+
+        // Shift -1: coefficient 2 * sample 3, then left shift once => 12.
+        let mut bits = Vec::new();
+        push(3, 8, &mut bits);
+        push(1, 4, &mut bits);
+        push(0b1_1111, 5, &mut bits);
+        push(2, 2, &mut bits);
+        zero_residual_header_and_value(&mut bits);
+        assert_eq!(
+            decode_lpc_subframe(&pack(&bits), 0, header(1, 8), 2).unwrap().samples(),
+            &[3, 12],
+        );
+    }
+
+    #[test]
+    fn reconstructs_multiple_coefficients_and_non_aligned_offset() {
+        // Order 2: [2, 3], coefficients [1, 1], prediction = 3 + 2 = 5.
+        let mut bits = vec![true]; // ignored prefix bit; payload begins at offset 1
+        push(2, 8, &mut bits);
+        push(3, 8, &mut bits);
+        push(0, 4, &mut bits); // precision 1
+        push(0, 5, &mut bits); // shift 0
+        push(1, 1, &mut bits);
+        push(1, 1, &mut bits);
+        zero_residual_header_and_value(&mut bits);
+        assert_eq!(
+            decode_lpc_subframe(&pack(&bits), 1, header(2, 8), 3).unwrap().samples(),
+            &[2, 3, 5],
+        );
+    }
+
+    #[test]
+    fn rejects_reserved_precision_truncation_and_sample_overflow() {
+        let mut reserved = Vec::new();
+        push(1, 8, &mut reserved);
+        push(15, 4, &mut reserved);
+        assert_eq!(
+            decode_lpc_subframe(&pack(&reserved), 0, header(1, 8), 2).err(),
+            Some(FlacSubframeDecodeError::InvalidResidualData),
+        );
+        assert_eq!(
+            decode_lpc_subframe(&[], 0, header(1, 8), 2).err(),
+            Some(FlacSubframeDecodeError::TruncatedInput),
+        );
+
+        // 127 * 2 + residual 0 is outside signed 8-bit sample range.
+        let mut overflow = Vec::new();
+        push(127, 8, &mut overflow);
+        push(0, 4, &mut overflow);
+        push(0, 5, &mut overflow);
+        push(2, 2, &mut overflow);
+        zero_residual_header_and_value(&mut overflow);
+        assert_eq!(
+            decode_lpc_subframe(&pack(&overflow), 0, header(1, 8), 2).err(),
+            Some(FlacSubframeDecodeError::SampleOverflow),
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_type_and_block_geometry() {
+        assert_eq!(
+            decode_lpc_subframe(&[], 0, header(1, 8), 1).err(),
+            Some(FlacSubframeDecodeError::InvalidBlockSize),
+        );
+        assert_eq!(
+            decode_lpc_subframe(&[], 0, super::FlacSubframeHeader {
+                kind: FlacSubframeType::Verbatim,
+                wasted_bits: 0,
+                effective_bits: 8,
+                consumed_bits: 8,
+            }, 2).err(),
+            Some(FlacSubframeDecodeError::UnsupportedSubframeType),
+        );
+    }
+}

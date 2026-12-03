@@ -1,6 +1,6 @@
 # FLAC implementation status
 
-This document describes the current scope of `udanme-flac`. It is an incremental parser and residual decoder foundation, not a complete FLAC decoder or encoder.
+This document describes the current scope of `udanme-flac`. It is an incremental FLAC parser and subframe reconstruction foundation, not a complete FLAC decoder or encoder.
 
 ## Implemented
 
@@ -20,17 +20,31 @@ This document describes the current scope of `udanme-flac`. It is an incremental
    - Validates padding, reserved type codes, wasted-bit unary coding, and effective channel bit depth.
    - Supports bit-addressed input, including non-byte-aligned offsets.
 
-4. **Constant and verbatim subframes**\n   - Decodes signed sample payloads using the effective channel bit width.\n   - Expands constant subframes to the requested block size.\n   - Restores wasted least-significant bits with checked arithmetic.\n   - Supports non-byte-aligned payload offsets and rejects truncated data.\n\n5. **Residual coding**
+4. **Constant and verbatim subframes**
+   - Decodes signed sample payloads using the effective channel bit width.
+   - Expands constant subframes to the requested block size.
+   - Restores wasted least-significant bits with checked arithmetic.
+   - Supports non-byte-aligned payload offsets and rejects truncated data.
+
+5. **Residual coding**
    - Parses Rice4/Rice5 coding methods and validates partition geometry against block and predictor orders.
    - Decodes Rice unary quotients and fixed-width remainders, then unfolds signed residual values.
    - Decodes escape-coded signed values, including zero-width all-zero partitions.
    - Bounds partition allocation and reports truncation and signed-value overflow.
 
-6. **Fixed-predictor reconstruction**\n   - Reconstructs predictor orders 0–4 from warm-up samples and residual partitions.\n   - Checks signed sample-width bounds and restores wasted bits after reconstruction.\n\n## Not implemented
+6. **Fixed-predictor reconstruction**
+   - Reconstructs predictor orders 0–4 from warm-up samples and residual partitions.
+   - Checks signed sample-width bounds and restores wasted bits after reconstruction.
 
-- Fixed-predictor sample reconstruction.
-- LPC coefficient parsing and sample reconstruction.
-- Wasted-bit restoration and stereo decorrelation reconstruction.
+7. **LPC subframe reconstruction**
+   - Parses coefficient precision, signed quantization shift, and signed LPC coefficients for orders 1–32.
+   - Reconstructs samples from warm-up history and decoded Rice/escape residual partitions.
+   - Applies arithmetic right shifts and checked left shifts according to the signed quantization shift.
+   - Checks reconstructed sample-width bounds and restores wasted bits.
+
+## Not implemented
+
+- Stereo decorrelation reconstruction.
 - Frame CRC-16 verification.
 - Complete frame/stream decoding or encoding.
 
@@ -38,4 +52,4 @@ This document describes the current scope of `udanme-flac`. It is an incremental
 
 Parsing is incremental and bit-addressed. Each parser reports the number of bits or bytes consumed so callers can continue without assuming byte alignment. Malformed and truncated input is rejected with typed errors. Residual partitions are bounded to 65,535 samples per call.
 
-The next decoding work is LPC coefficient/payload decoding, followed by stereo decorrelation and frame CRC-16 validation before claiming full-frame decode support.
+The next decoding work is stereo decorrelation and frame CRC-16 validation. The current implementation must not be described as a complete FLAC frame or stream decoder.
