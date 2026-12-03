@@ -74,13 +74,20 @@ This document describes the current scope of `udanme-flac`. It implements metada
     - Decodes the complete contiguous frame region and validates frame numbering and STREAMINFO sample count.
     - Verifies decoded PCM against the STREAMINFO MD5 signature, when present.
     - Returns the metadata summary, decoded frames, sample count, and MD5 verification status.
-    - Retains typed metadata blocks and opaque CUESHEET/PICTURE payloads in the returned metadata model.
+    - Retains typed STREAMINFO, PADDING, APPLICATION, SEEKTABLE, VORBIS_COMMENT, CUESHEET, and PICTURE metadata in the returned metadata model.
 
 ### CUESHEET and PICTURE details
 
 - CUESHEET validation enforces the mandatory lead-out track, unique nonzero track numbers, required index presence on regular tracks, reserved-zero fields, and CD-DA numbering, catalog, lead-in, and 588-sample alignment constraints.
 - PICTURE accepts the defined type values 0–20, printable ASCII media types or the URI marker (`-->`), UTF-8 descriptions, and exact length-delimited payloads. Width, height, color depth, and indexed-color count remain informational and are not used to decode image bytes.
 - Linked URI data is retained as bytes only. The library does not perform network or filesystem access.
+
+## Adversarial testing and fuzzing
+
+- Deterministic regression tests exercise malformed metadata headers, maximum 24-bit declared payload lengths, truncated headers, and generated arbitrary metadata bytes. The parser must return an error rather than panic or read beyond the supplied slice.
+- The separate `fuzz/` package provides cargo-fuzz targets for metadata parsing, whole-file decoding, and frame-header candidate scanning after valid metadata.
+- `.github/workflows/fuzz.yml` runs each target for a bounded 45-second session on manual dispatch and weekly schedule. The fuzz package is intentionally excluded from the stable workspace build because cargo-fuzz uses nightly Rust and libFuzzer.
+- Fuzzing is coverage-guided and time-bounded; a successful run is evidence for the tested corpus and duration, not a proof of parser correctness.
 
 ## Sequential frame decoding
 
