@@ -112,8 +112,7 @@ pub fn decode_frame_sequence(
                 return Err(FlacFrameSequenceError::FixedBlockSizeChanged);
             }
         }
-        validate_frame_successor(previous, frame.header().blocking_strategy(), frame.header().coded_number(),
-            frame.header().block_size())?;
+        validate_frame_successor(previous, frame.header().blocking_strategy(), frame.header().coded_number())?;
         decoded_samples = decoded_samples.checked_add(u64::try_from(frame.block_size())
             .map_err(|_| FlacFrameSequenceError::TotalSamplesMismatch)?)
             .ok_or(FlacFrameSequenceError::TotalSamplesMismatch)?;
@@ -125,7 +124,7 @@ pub fn decode_frame_sequence(
     let final_frame = decode_frame(&input[frame_start..], stream_info)
         .map_err(FlacFrameSequenceError::Frame)?;
     validate_frame_successor(previous, final_frame.header().blocking_strategy(),
-        final_frame.header().coded_number(), final_frame.header().block_size())?;
+        final_frame.header().coded_number())?;
     decoded_samples = decoded_samples.checked_add(u64::try_from(final_frame.block_size())
         .map_err(|_| FlacFrameSequenceError::TotalSamplesMismatch)?)
         .ok_or(FlacFrameSequenceError::TotalSamplesMismatch)?;
@@ -142,7 +141,6 @@ pub(super) fn validate_frame_successor(
     previous: Option<crate::FlacFrameHeader>,
     strategy: FlacBlockingStrategy,
     number: u64,
-    block_size: u32,
 ) -> Result<(), FlacFrameSequenceError> {
     let Some(previous) = previous else {
         return Ok(());
