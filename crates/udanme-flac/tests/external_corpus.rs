@@ -30,16 +30,17 @@ fn entries() -> impl Iterator<Item = (&'static str, &'static str, &'static str)>
     })
 }
 
-fn reference_pcm(path: &Path) -> Vec<u8> {
-    let output = Command::new("flac")
-        .args([
-            "--decode",
-            "--stdout",
+fn reference_pcm(path: &Path, bits_per_sample: u8) -> Vec<u8> {
+    let mut command = Command::new("flac");
+    command.args(["--decode", "--stdout", "--silent"]);
+    if bits_per_sample % 8 == 0 {
+        command.args([
             "--force-raw-format",
             "--endian=little",
             "--sign=signed",
-            "--silent",
-        ])
+        ]);
+    }
+    let output = command
         .arg(path)
         .output()
         .expect("the flac reference decoder must be installed");
@@ -49,7 +50,47 @@ fn reference_pcm(path: &Path) -> Vec<u8> {
         path.display(),
         String::from_utf8_lossy(&output.stderr)
     );
-    output.stdout
+
+    if bits_per_sample % 8 == 0 {
+        output.stdout
+    } else {
+        wave_pcm_data(&output.stdout, bits_per_sample)
+    }
+}
+
+fn wave_pcm_data(wave: &[u8], expected_bits: u8) -> Vec<u8> {
+    assert!(wave.len() >= 12, "reference WAVE output is truncated");
+    assert_eq!(&wave[..4], b"RIFF", "reference output is not RIFF");
+    assert_eq!(&wave[8..12], b"WAVE", "reference RIFF output is not WAVE");
+
+    let mut offset = 12usize;
+    let mut pcm = None;
+    let mut format_valid = false;
+    while offset + 8 <= wave.len() {
+        let chunk_id = &wave[offset..offset + 4];
+        let chunk_size = u32::from_le_bytes(
+            wave[offset + 4..offset + 8].try_into().expect("four-byte chunk size"),
+        ) as usize;
+        let start = offset + 8;
+        let end = start.checked_add(chunk_size).expect("WAVE chunk end does not overflow");
+        assert!(end <= wave.len(), "reference WAVE chunk exceeds output length");
+
+        if chunk_id == b"fmt " {
+            assert!(chunk_size >= 16, "reference WAVE fmt chunk is truncated");
+            let audio_format = u16::from_le_bytes([wave[start], wave[start + 1]]);
+            let bits = wave[start + 14];
+            assert_eq!(audio_format, 1, "reference WAVE output is not integer PCM");
+            assert_eq!(bits, expected_bits, "reference WAVE bit depth changed");
+            format_valid = true;
+        } else if chunk_id == b"data" {
+            pcm = Some(wave[start..end].to_vec());
+        }
+
+        offset = end.checked_add(chunk_size & 1).expect("WAVE chunk alignment does not overflow");
+    }
+
+    assert!(format_valid, "reference WAVE fmt chunk is missing");
+    pcm.expect("reference WAVE data chunk is missing")
 }
 
 fn udanme_pcm(decoded: &udanme_flac::FlacDecodedFile) -> Vec<u8> {
@@ -86,7 +127,7 @@ fn valid_corpus_matches_reference_pcm_byte_for_byte() {
             panic!("Udanme rejected valid fixture {} ({coverage}): {error}", path.display())
         });
         let actual = udanme_pcm(&decoded);
-        let expected = reference_pcm(&path);
+        let expected = reference_pcm(&path, decoded.metadata().stream_info().bits_per_sample());
         assert_eq!(actual, expected, "PCM mismatch for {} ({coverage})", path.display());
         assert_eq!(
             decoded.samples_per_channel(),
