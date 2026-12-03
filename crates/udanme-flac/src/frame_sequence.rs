@@ -20,7 +20,7 @@ pub enum FlacFrameSequenceError {
     DiscontinuousNumbering,
     /// A non-final frame is smaller than STREAMINFO minimum block size.
     NonFinalBlockTooSmall,
-    /// A fixed-block frame is followed by a different block size.
+    /// Fixed-block sizes change before the final frame or the final frame is larger.
     FixedBlockSizeChanged,
     /// The decoded sample count differs from non-zero STREAMINFO total_samples.
     TotalSamplesMismatch,
@@ -41,7 +41,7 @@ impl core::fmt::Display for FlacFrameSequenceError {
             Self::BlockingStrategyChanged => f.write_str("FLAC blocking strategy changed within stream"),
             Self::DiscontinuousNumbering => f.write_str("FLAC frame or sample numbering is discontinuous"),
             Self::NonFinalBlockTooSmall => f.write_str("non-final FLAC frame is smaller than STREAMINFO minimum block size"),
-            Self::FixedBlockSizeChanged => f.write_str("fixed-block FLAC frame size changed before end of stream"),
+            Self::FixedBlockSizeChanged => f.write_str("fixed-block FLAC frame sizes are inconsistent"),
             Self::TotalSamplesMismatch => f.write_str("decoded sample count differs from STREAMINFO"),
             Self::InvalidBufferLimit => f.write_str("FLAC stream buffer limit must be non-zero"),
             Self::BufferLimitExceeded => f.write_str("FLAC stream pending-input buffer limit exceeded"),
@@ -212,7 +212,7 @@ mod tests {
         crc
     }
 
-    fn oversized_final_frame(number: u8) -> Vec<u8> {
+    fn block_32_frame(number: u8) -> Vec<u8> {
         let mut bytes = vec![0xff, 0xf8, 0x60, 0x00, number, 31];
         bytes.push(crc8(&bytes));
         bytes.push(0x00);
@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_short_non_final_frame_but_allows_a_short_final_frame() {
+    fn rejects_a_short_non_final_frame() {
         let info = stream_info_with_minimum(32, 32);
         let mut input = frame(0, false, false);
         input.extend_from_slice(&frame(1, false, false));
