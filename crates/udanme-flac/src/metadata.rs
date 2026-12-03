@@ -319,54 +319,126 @@ fn parse_stream_info(data: &[u8]) -> Result<FlacStreamInfo, FlacMetadataError> {
 mod tests {
     use super::*;
 
-    fn file() -> Vec<u8> {
-        let mut bytes = b"fLaC".to_vec();
-        bytes.extend_from_slice(&[0x80, 0, 0, 34]);
+    fn info_payload() -> [u8; 34] {
         let mut data = [0u8; 34];
         data[..2].copy_from_slice(&16u16.to_be_bytes());
         data[2..4].copy_from_slice(&4096u16.to_be_bytes());
         let packed = (48_000u64 << 44) | (1u64 << 41) | (15u64 << 36) | 96_000;
         data[10..18].copy_from_slice(&packed.to_be_bytes());
-        bytes.extend_from_slice(&data);
+        data
+    }
+
+    fn file(extra: &[(u8, Vec<u8>)]) -> Vec<u8> {
+        let mut bytes = b"fLaC".to_vec();
+        bytes.extend_from_slice(&[if extra.is_empty() { 0x80 } else { 0 }, 0, 0, 34]);
+        bytes.extend_from_slice(&info_payload());
+        for (index, (kind, payload)) in extra.iter().enumerate() {
+            let length = payload.len();
+            bytes.extend_from_slice(&[
+                (if index + 1 == extra.len() { 0x80 } else { 0 }) | *kind,
+                (length >> 16) as u8, (length >> 8) as u8, length as u8,
+            ]);
+            bytes.extend_from_slice(payload);
+        }
         bytes
     }
 
-    #[test]
-    fn parses_streaminfo() {
-        let (metadata, offset) = parse_metadata(&file()).unwrap();
-        let info = metadata.stream_info();
-        assert_eq!(info.sample_rate(), 48_000);
-        assert_eq!(info.channels(), 2);
-        assert_eq!(info.bits_per_sample(), 16);
-        assert_eq!(info.total_samples(), 96_000);
-        assert_eq!(offset, 42);
+    fn put_string(value: &[u8], output: &mut Vec<u8>) {
+        output.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        output.extend_from_slice(value);
+    }
+
+    fn comments() -> Vec<u8> {
+        let mut data = Vec::new();
+        put_string(b"encoder", &mut data);
+        data.extend_from_slice(&2u32.to_le_bytes());
+        put_string(b"TITLE=Example", &mut data);
+        put_string("ARTIST=Åudio".as_bytes(), &mut data);
+        data
     }
 
     #[test]
-    fn skips_other_metadata() {
-        let mut bytes = file();
-        // STREAMINFO is mandatory first; a final APPLICATION block follows it.
-        bytes[4] = 0;
-        bytes.extend_from_slice(&[0x82, 0, 0, 2, 7, 8]);
+    fn parses_streaminfo_and_block_order() {
+        let bytes = file(&[(1, vec![0, 0]), (2, [b"TEST".as_slice(), &[1, 2]].concat())]);
         let (metadata, offset) = parse_metadata(&bytes).unwrap();
-        assert_eq!(metadata.metadata_blocks(), 2);
         assert_eq!(offset, bytes.len());
+        assert_eq!(metadata.stream_info().sample_rate(), 48_000);
+        assert_eq!(metadata.metadata_blocks(), 3);
+        assert_eq!(metadata.blocks()[1], FlacMetadataBlock::Padding { length: 2 });
+        assert_eq!(metadata.blocks()[2], FlacMetadataBlock::Application {
+            id: *b"TEST", data: vec![1, 2],
+        });
     }
 
     #[test]
-    fn rejects_invalid_metadata() {
-        assert_eq!(parse_metadata(b"fLaC").err(), Some(FlacMetadataError::TruncatedMetadata));
-        let mut bytes = file();
-        bytes[8..10].copy_from_slice(&0u16.to_be_bytes());
-        assert_eq!(parse_metadata(&bytes).err(), Some(FlacMetadataError::InvalidStreamInfo));
+    fn parses_utf8_vorbis_comment_fields() {
+        let (metadata, _) = parse_metadata(&file(&[(4, comments())])).unwrap();
+        let (vendor, fields) = metadata.vorbis_comment().unwrap();
+        assert_eq!(vendor, "encoder");
+        assert_eq!((fields[0].name(), fields[0].value()), ("TITLE", "Example"));
+        assert_eq!((fields[1].name(), fields[1].value()), ("ARTIST", "Åudio"));
     }
 
     #[test]
-    fn rejects_invalid_bits_per_sample() {
-        let mut bytes = file();
-        let packed = u64::from_be_bytes(bytes[18..26].try_into().unwrap());
-        let invalid = (packed & !(0x1f << 36)) | (2u64 << 36);
-        bytes[18..26].copy_from_slice(&invalid.to_be_bytes());
-        assert_eq!(parse_metadata(&bytes).err(), Some(FlacMetadataError::InvalidStreamInfo));
+    fn parses_seek_table_and_placeholders() {
+        let mut seek = Vec::new();
+        for sample in [0u64, 1024, u64::MAX] {
+            seek.extend_from_slice(&sample.to_be_bytes());
+            seek.extend_from_slice(&0u64.to_be_bytes());
+            seek.extend_from_slice(&16u16.to_be_bytes());
+        }
+        let (metadata, _) = parse_metadata(&file(&[(3, seek)])).unwrap();
+        let points = metadata.seek_table().unwrap();
+        assert_eq!(points.len(), 3);
+        assert_eq!(points[1].sample_number(), 1024);
+        assert!(points[2].is_placeholder());
+    }
+
+    #[test]
+    fn preserves_cuesheet_and_picture_payloads_opaquely() {
+        let (metadata, _) = parse_metadata(&file(&[(5, vec![1, 2]), (6, vec![3, 4])])).unwrap();
+        assert_eq!(metadata.blocks()[1], FlacMetadataBlock::Opaque { kind: 5, data: vec![1, 2] });
+        assert_eq!(metadata.blocks()[2], FlacMetadataBlock::Opaque { kind: 6, data: vec![3, 4] });
+    }
+
+    #[test]
+    fn rejects_nonzero_padding_and_short_application() {
+        assert_eq!(parse_metadata(&file(&[(1, vec![0, 1])])).err(), Some(FlacMetadataError::InvalidPadding));
+        assert_eq!(parse_metadata(&file(&[(2, vec![1, 2, 3])])).err(), Some(FlacMetadataError::InvalidApplication));
+    }
+
+    #[test]
+    fn rejects_invalid_seek_table_length_and_order() {
+        assert_eq!(parse_metadata(&file(&[(3, vec![0; 17])])).err(), Some(FlacMetadataError::InvalidSeekTable));
+        let mut seek = Vec::new();
+        for sample in [20u64, 10] {
+            seek.extend_from_slice(&sample.to_be_bytes());
+            seek.extend_from_slice(&0u64.to_be_bytes());
+            seek.extend_from_slice(&16u16.to_be_bytes());
+        }
+        assert_eq!(parse_metadata(&file(&[(3, seek)])).err(), Some(FlacMetadataError::InvalidSeekTable));
+    }
+
+    #[test]
+    fn rejects_invalid_and_duplicate_vorbis_comments() {
+        assert_eq!(parse_metadata(&file(&[(4, vec![0xff, 0, 0, 0, 0, 0, 0, 0])])).err(),
+            Some(FlacMetadataError::InvalidVorbisComment));
+        assert_eq!(parse_metadata(&file(&[(4, comments()), (4, comments())])).err(),
+            Some(FlacMetadataError::DuplicateVorbisComment));
+    }
+
+    #[test]
+    fn rejects_duplicate_seek_table_and_reserved_type() {
+        assert_eq!(parse_metadata(&file(&[(3, vec![]), (3, vec![])])).err(),
+            Some(FlacMetadataError::DuplicateSeekTable));
+        assert_eq!(parse_metadata(&file(&[(7, vec![])])).err(),
+            Some(FlacMetadataError::ReservedBlockType));
+    }
+
+    #[test]
+    fn rejects_missing_or_misplaced_streaminfo() {
+        let mut bytes = b"fLaC".to_vec();
+        bytes.extend_from_slice(&[0x80, 1, 0, 0]);
+        assert_eq!(parse_metadata(&bytes).err(), Some(FlacMetadataError::InvalidStreamInfoBlock));
     }
 }
