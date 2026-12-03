@@ -154,10 +154,14 @@ mod tests {
     use crate::{decode_frame_sequence, parse_metadata};
 
     fn stream_info(total_samples: u64) -> FlacStreamInfo {
+        stream_info_with_minimum(total_samples, 16)
+    }
+
+    fn stream_info_with_minimum(total_samples: u64, minimum: u16) -> FlacStreamInfo {
         let mut bytes = b"fLaC".to_vec();
         bytes.extend_from_slice(&[0x80, 0, 0, 34]);
         let mut data = [0u8; 34];
-        data[..2].copy_from_slice(&16u16.to_be_bytes());
+        data[..2].copy_from_slice(&minimum.to_be_bytes());
         data[2..4].copy_from_slice(&4096u16.to_be_bytes());
         let packed = (48_000u64 << 44) | (15u64 << 36) | total_samples;
         data[10..18].copy_from_slice(&packed.to_be_bytes());
@@ -249,4 +253,16 @@ mod tests {
         assert_eq!(decoder.finish().err(),
             Some(FlacFrameSequenceError::TotalSamplesMismatch));
     }
+    #[test]
+    fn rejects_a_short_frame_when_a_following_boundary_is_seen() {
+        let info = stream_info_with_minimum(32, 32);
+        let mut input = frame(0);
+        input.extend_from_slice(&frame(1));
+        let mut decoder = FlacFrameStreamDecoder::new(info, 128).unwrap();
+        assert_eq!(
+            decoder.push(&input).err(),
+            Some(FlacFrameSequenceError::NonFinalBlockTooSmall)
+        );
+    }
+
 }
