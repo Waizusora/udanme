@@ -1,6 +1,6 @@
 # FLAC implementation status
 
-This document describes the current scope of `udanme-flac`. It is an incremental FLAC parser and subframe reconstruction foundation, not a complete FLAC decoder or encoder.
+This document describes the current scope of `udanme-flac`. It implements metadata parsing and a caller-delimited single-frame decoder. It is not yet a complete FLAC stream decoder or encoder.
 
 ## Implemented
 
@@ -51,14 +51,24 @@ This document describes the current scope of `udanme-flac`. It is an incremental
    - Verifies the two-byte big-endian footer against the complete preceding frame bytes.
    - Uses the RFC 9639 polynomial 0x8005 and initial value zero.
    - Rejects truncated frames and checksum mismatches.
-   - Does not locate frame boundaries or parse subframe padding.
+
+10. **Complete single-frame decoding**
+    - Integrates frame-header CRC-8 validation with every supported subframe decoder.
+    - Advances a checked bit cursor without copying or byte-aligning individual subframes.
+    - Reconstructs independent PCM channels and all three stereo decorrelation assignments.
+    - Validates zero alignment padding (at most seven bits) before the CRC-16 footer.
+    - Checks STREAMINFO frame-size bounds when those bounds are specified and verifies CRC-16.
+    - Requires the caller to provide exactly one complete frame; frame boundary discovery is not included.
 
 ## Not implemented
 
-- Complete frame/stream decoding or encoding.
+- Frame boundary discovery and continuous FLAC stream decoding.
+- FLAC encoding.
+- MD5 verification of the complete decoded audio stream.
+- Full-container/file I/O.
 
 ## Validation model
 
 Parsing is incremental and bit-addressed. Each parser reports the number of bits or bytes consumed so callers can continue without assuming byte alignment. Malformed and truncated input is rejected with typed errors. Residual partitions are bounded to 65,535 samples per call.
 
-The next decoding work is complete frame boundary and subframe parsing integration. The current implementation must not be described as a complete FLAC frame or stream decoder.
+The single-frame API is `decode_frame(frame, stream_info)`. It decodes exactly one frame slice, including validation of header CRC-8, subframe payloads, alignment padding, and footer CRC-16. It must not be described as a complete FLAC stream decoder.

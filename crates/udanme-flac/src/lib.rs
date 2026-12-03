@@ -1,11 +1,13 @@
-//! FLAC metadata, frame-header, subframe-header, and residual decoding primitives.
+//! FLAC metadata, frame parsing, and single-frame decoding primitives.
 mod frame;
 mod frame_crc;
+mod frame_decode;
 mod metadata;
 mod residual;
 mod subframe;
 mod stereo;
 pub use frame_crc::{FlacFrameCrcError, verify_frame_crc16};
+pub use frame_decode::{FlacDecodedFrame, FlacFrameDecodeError, decode_frame};
 pub use frame::{
     FlacBlockingStrategy, FlacChannelAssignment, FlacFrameHeader, FlacFrameHeaderError,
     parse_frame_header,
