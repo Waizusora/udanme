@@ -101,7 +101,7 @@ pub fn decode_frame_sequence(
             continue;
         };
 
-        if frame.block_size() < u32::from(stream_info.min_block_size()) {
+        if frame.block_size() < usize::from(stream_info.min_block_size()) {
             return Err(FlacFrameSequenceError::NonFinalBlockTooSmall);
         }
         if let Some(previous) = previous {
@@ -311,7 +311,7 @@ mod tests {
     fn rejects_final_fixed_block_larger_than_regular_block_size() {
         let info = stream_info(48);
         let mut input = frame(0, false, false);
-        input.extend_from_slice(&oversized_final_frame(1));
+        input.extend_from_slice(&block_32_frame(1));
         assert_eq!(
             decode_frame_sequence(&input, info).err(),
             Some(FlacFrameSequenceError::FixedBlockSizeChanged)
