@@ -91,10 +91,10 @@ This document describes the current scope of `udanme-flac`. It implements metada
 
 ## Not implemented
 
-- An incremental whole-file API that emits a completed file result without retaining all decoded frames.
+- Incremental/continuous FLAC stream decoding with bounded buffering.
 - FLAC encoding.
-- Typed parsing and preservation of individual metadata payloads (for example, Vorbis comments and seek tables).
-- Native file-system I/O, seeking, and tolerance for leading or trailing non-FLAC data.
+- MD5 verification of the complete decoded audio stream.
+- Full-container/file I/O.
 
 ## Validation model
 

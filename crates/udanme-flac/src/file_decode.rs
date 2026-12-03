@@ -11,6 +11,7 @@ pub struct FlacDecodedFile {
     metadata: FlacMetadata,
     frames: Vec<FlacDecodedFrame>,
     md5_status: FlacMd5Status,
+    samples_per_channel: u64,
 }
 
 impl FlacDecodedFile {
@@ -34,8 +35,8 @@ impl FlacDecodedFile {
 
     /// Returns the total number of decoded samples per channel.
     #[must_use]
-    pub fn samples_per_channel(&self) -> u64 {
-        self.frames.iter().map(|frame| u64::from(frame.block_size())).sum()
+    pub const fn samples_per_channel(&self) -> u64 {
+        self.samples_per_channel
     }
 }
 
@@ -89,9 +90,10 @@ pub fn decode_file(input: &[u8]) -> Result<FlacDecodedFile, FlacFileDecodeError>
     for frame in &frames {
         verifier.update_frame(frame).map_err(FlacFileDecodeError::Md5)?;
     }
+    let samples_per_channel = verifier.samples_per_channel();
     let md5_status = verifier.finish().map_err(FlacFileDecodeError::Md5)?;
 
-    Ok(FlacDecodedFile { metadata, frames, md5_status })
+    Ok(FlacDecodedFile { metadata, frames, md5_status, samples_per_channel })
 }
 
 #[cfg(test)]
