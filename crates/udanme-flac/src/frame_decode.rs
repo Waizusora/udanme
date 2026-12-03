@@ -2,7 +2,7 @@
 
 use crate::{
     decode_constant_or_verbatim_subframe, decode_fixed_subframe, decode_lpc_subframe,
-    effective_channel_bits, parse_frame_header, parse_subframe_header, reconstruct_stereo,
+    parse_frame_header, parse_subframe_header, reconstruct_stereo,
     verify_frame_crc16, FlacChannelAssignment, FlacFrameCrcError, FlacFrameHeader,
     FlacFrameHeaderError, FlacStreamInfo, FlacSubframeDecodeError,
     FlacSubframeHeaderError, FlacStereoDecodeError,
@@ -156,15 +156,7 @@ pub fn decode_frame(
         bit_cursor = bit_cursor.checked_add(decoded.consumed_bits())
             .ok_or(FlacFrameDecodeError::BitOffsetOverflow)?;
 
-        let expected_width = effective_channel_bits(
-            header.channel_assignment(),
-            channel_index,
-            header.bits_per_sample(),
-        )
-        .map_err(FlacFrameDecodeError::SubframeHeader)?;
-        if decoded.samples().len() != header.block_size() as usize
-            || expected_width == 0
-        {
+        if decoded.samples().len() != header.block_size() as usize {
             return Err(FlacFrameDecodeError::InvalidFrameLength);
         }
         decoded_subframes.push(decoded);
@@ -331,7 +323,8 @@ mod tests {
         push(0, 1, &mut lpc); // coefficient zero
         zero_escape_residual(&mut lpc);
         let decoded = decode_frame(&frame(0, 1, &lpc), stream_info(1)).unwrap();
-        assert_eq!(decoded.channel(0).unwrap(), &[1; 16]);
+        assert_eq!(decoded.channel(0).unwrap()[0], 1);
+        assert_eq!(&decoded.channel(0).unwrap()[1..], &[0; 15]);
     }
 
     #[test]
@@ -363,12 +356,11 @@ mod tests {
         );
 
         let mut corrupted = frame(0, 1, &bits);
-        corrupted[7] ^= 0x01;
+        let footer = corrupted.len() - 1;
+        corrupted[footer] ^= 0x01;
         assert!(matches!(
             decode_frame(&corrupted, stream_info(1)),
             Err(FlacFrameDecodeError::Crc(FlacFrameCrcError::Mismatch { .. }))
-                | Err(FlacFrameDecodeError::SubframeHeader(_))
-                | Err(FlacFrameDecodeError::Subframe(_))
         ));
     }
 }
