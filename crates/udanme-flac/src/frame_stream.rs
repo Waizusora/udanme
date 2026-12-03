@@ -145,7 +145,7 @@ impl FlacFrameStreamDecoder {
     {
         validate_frame_successor(
             self.previous, frame.header().blocking_strategy(),
-            frame.header().coded_number(), frame.header().block_size(),
+            frame.header().coded_number(),
         )?;
         self.decoded_samples = self.decoded_samples
             .checked_add(u64::from(frame.header().block_size()))
