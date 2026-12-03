@@ -123,6 +123,13 @@ impl FlacFrameStreamDecoder {
                 if frame.block_size() < u32::from(self.stream_info.min_block_size()) {
                     return Err(FlacFrameSequenceError::NonFinalBlockTooSmall);
                 }
+                if let Some(previous) = self.previous {
+                    if frame.header().blocking_strategy() == crate::FlacBlockingStrategy::Fixed
+                        && previous.block_size() != frame.block_size()
+                    {
+                        return Err(FlacFrameSequenceError::FixedBlockSizeChanged);
+                    }
+                }
                 self.accept_frame(&frame)?;
                 output.push(frame);
                 self.buffer.drain(..candidate.offset());
@@ -189,6 +196,16 @@ mod tests {
             }
         }
         crc
+    }
+
+    fn short_final_frame(number: u8) -> Vec<u8> {
+        let mut bytes = vec![0xff, 0xf8, 0x60, 0x00, number, 0];
+        bytes.push(crc8(&bytes));
+        bytes.push(0x00);
+        bytes.extend_from_slice(&0i16.to_be_bytes());
+        let checksum = crc16(&bytes);
+        bytes.extend_from_slice(&checksum.to_be_bytes());
+        bytes
     }
 
     fn frame(number: u8) -> Vec<u8> {
@@ -266,3 +283,17 @@ mod tests {
     }
 
 }
+    #[test]
+    fn emits_shorter_final_frame_for_fixed_block_stream() {
+        let info = stream_info(17);
+        let mut decoder = FlacFrameStreamDecoder::new(info, 128).unwrap();
+        let first = frame(0);
+        let final_frame = short_final_frame(1);
+        assert!(decoder.push(&first).unwrap().is_empty());
+        let emitted = decoder.push(&final_frame).unwrap();
+        assert_eq!(emitted.len(), 1);
+        assert_eq!(emitted[0].block_size(), 16);
+        let last = decoder.finish().unwrap();
+        assert_eq!(last.block_size(), 1);
+    }
+
