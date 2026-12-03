@@ -205,6 +205,16 @@ mod tests {
         crc
     }
 
+    fn oversized_final_frame(number: u8) -> Vec<u8> {
+        let mut bytes = vec![0xff, 0xf8, 0x60, 0x00, number, 31];
+        bytes.push(crc8(&bytes));
+        bytes.push(0x00);
+        bytes.extend_from_slice(&0i16.to_be_bytes());
+        let checksum = crc16(&bytes);
+        bytes.extend_from_slice(&checksum.to_be_bytes());
+        bytes
+    }
+
     fn short_final_frame(number: u8) -> Vec<u8> {
         let mut bytes = vec![0xff, 0xf8, 0x60, 0x00, number, 0];
         bytes.push(crc8(&bytes));
@@ -286,6 +296,21 @@ mod tests {
         assert_eq!(
             decoder.push(&input).err(),
             Some(FlacFrameSequenceError::NonFinalBlockTooSmall)
+        );
+    }
+
+    #[test]
+    fn rejects_final_fixed_block_larger_than_regular_block_size() {
+        let info = stream_info(48);
+        let mut decoder = FlacFrameStreamDecoder::new(info, 128).unwrap();
+        assert!(decoder.push(&frame(0)).unwrap().is_empty());
+        assert_eq!(
+            decoder.push(&oversized_final_frame(1)).unwrap().len(),
+            1
+        );
+        assert_eq!(
+            decoder.finish().err(),
+            Some(FlacFrameSequenceError::FixedBlockSizeChanged)
         );
     }
 
