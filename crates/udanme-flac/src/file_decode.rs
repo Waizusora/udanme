@@ -1,7 +1,9 @@
 //! Whole-file FLAC decoding and STREAMINFO integrity verification.
 
 use crate::{
-    build_seek_index, decode_frame_sequence_with_offsets, locate_sample, parse_metadata,
+    frame_sequence::decode_frame_sequence_with_offsets,
+    parse_metadata,
+    seek::{build_seek_index, locate_sample},
     FlacFrameSequenceError, FlacMd5Error, FlacMd5Status, FlacMd5Verifier,
     FlacMetadata, FlacMetadataError, FlacDecodedFrame, FlacSeekIndexError, FlacSeekPosition,
 };
