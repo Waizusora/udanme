@@ -1,6 +1,8 @@
 //! STREAMINFO MD5 verification for decoded FLAC PCM.
 use md5::{Digest, Md5};
-use crate::{FlacDecodedFrame, FlacStreamInfo, parse_metadata};
+use crate::{FlacDecodedFrame, FlacStreamInfo};
+#[cfg(test)]
+use crate::parse_metadata;
 
 /// Result of checking the STREAMINFO MD5 signature.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -25,7 +27,12 @@ pub enum FlacMd5Error {
     /// The accumulated sample count overflows or differs from STREAMINFO.
     SampleCountMismatch,
     /// The calculated MD5 differs from the STREAMINFO signature.
-    Mismatch { expected: [u8; 16], calculated: [u8; 16] },
+    Mismatch {
+        /// MD5 signature stored in STREAMINFO.
+        expected: [u8; 16],
+        /// MD5 signature calculated from decoded PCM.
+        calculated: [u8; 16],
+    },
 }
 impl core::fmt::Display for FlacMd5Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
