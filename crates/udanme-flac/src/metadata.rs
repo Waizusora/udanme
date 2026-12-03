@@ -684,7 +684,7 @@ mod tests {
     #[test]
     fn rejects_adversarial_declared_lengths_without_overread() {
         let mut bytes = file(&[]);
-        bytes[4] = 0x80;
+        bytes[4] = 0;
         bytes.extend_from_slice(&[0x86, 0xff, 0xff, 0xff, 0]);
         assert_eq!(parse_metadata(&bytes).err(), Some(FlacMetadataError::TruncatedMetadata));
 
