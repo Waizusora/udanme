@@ -49,7 +49,7 @@ jobs:
           base="https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/${CORPUS_REVISION}"
 
           while IFS=$'\t' read -r class relative expected_sha coverage; do
-            [[ -z "${class}" || "${class}" == \\#* ]] && continue
+            [[ -z "${class}" ]] && continue
             destination="${root}/${relative}"
             mkdir -p "$(dirname "${destination}")"
             curl --fail --location --silent --show-error --retry 3 \

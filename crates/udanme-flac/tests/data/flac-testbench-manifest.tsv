@@ -1,4 +1,3 @@
-# class<TAB>path<TAB>git-blob-sha1<TAB>coverage
 valid	subset/16 - partition order 8 containing escaped partitions.flac	c54576b6d2e03405a9a7e7b1b8d6907d56e22f3f	Rice partition order 8 with escape partitions
 valid	subset/17 - all fixed orders.flac	398b026fd253735fe2a01d544ba17403687c921a	Fixed predictors orders 0 through 4
 valid	subset/22 - 12 bit per sample.flac	137aae0856f7d70a7efb07dba3af2891542e0ad9	Non-byte-aligned 12-bit PCM
