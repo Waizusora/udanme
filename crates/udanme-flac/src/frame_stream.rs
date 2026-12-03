@@ -127,7 +127,7 @@ impl FlacFrameStreamDecoder {
                 if candidate.offset() == 0 { continue; }
                 let Ok(frame) = decode_frame(&self.buffer[..candidate.offset()], self.stream_info)
                     else { continue; };
-                if frame.block_size() < u32::from(self.stream_info.min_block_size()) {
+                if frame.block_size() < usize::from(self.stream_info.min_block_size()) {
                     return Err(FlacFrameSequenceError::NonFinalBlockTooSmall);
                 }
                 if let Some(previous) = self.previous {
@@ -305,7 +305,7 @@ mod tests {
         let mut decoder = FlacFrameStreamDecoder::new(info, 128).unwrap();
         assert!(decoder.push(&frame(0)).unwrap().is_empty());
         assert_eq!(
-            decoder.push(&oversized_final_frame(1)).unwrap().len(),
+            decoder.push(&block_32_frame(1)).unwrap().len(),
             1
         );
         assert_eq!(
