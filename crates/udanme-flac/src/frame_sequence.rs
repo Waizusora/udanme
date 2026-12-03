@@ -105,6 +105,13 @@ pub fn decode_frame_sequence(
         if frame.block_size() < u32::from(stream_info.min_block_size()) {
             return Err(FlacFrameSequenceError::NonFinalBlockTooSmall);
         }
+        if let Some(previous) = previous {
+            if frame.header().blocking_strategy() == FlacBlockingStrategy::Fixed
+                && previous.block_size() != frame.block_size()
+            {
+                return Err(FlacFrameSequenceError::FixedBlockSizeChanged);
+            }
+        }
         validate_frame_successor(previous, frame.header().blocking_strategy(), frame.header().coded_number(),
             frame.header().block_size())?;
         decoded_samples = decoded_samples.checked_add(u64::try_from(frame.block_size())
@@ -145,9 +152,6 @@ pub(super) fn validate_frame_successor(
     }
     match strategy {
         FlacBlockingStrategy::Fixed => {
-            if previous.block_size() != block_size {
-                return Err(FlacFrameSequenceError::FixedBlockSizeChanged);
-            }
             if previous.coded_number().checked_add(1) != Some(number) {
                 return Err(FlacFrameSequenceError::DiscontinuousNumbering);
             }
@@ -202,6 +206,16 @@ mod tests {
             }
         }
         crc
+    }
+
+    fn short_final_frame(number: u8) -> Vec<u8> {
+        let mut bytes = vec![0xff, 0xf8, 0x60, 0x00, number, 0];
+        bytes.push(crc8(&bytes));
+        bytes.push(0x00);
+        bytes.extend_from_slice(&0i16.to_be_bytes());
+        let checksum = crc16(&bytes);
+        bytes.extend_from_slice(&checksum.to_be_bytes());
+        bytes
     }
 
     fn frame(number: u8, variable: bool, verbatim_sync_payload: bool) -> Vec<u8> {
@@ -289,5 +303,16 @@ mod tests {
             decode_frame_sequence(&input, info).err(),
             Some(FlacFrameSequenceError::NonFinalBlockTooSmall)
         );
+    }
+
+    #[test]
+    fn accepts_shorter_final_frame_in_fixed_block_stream() {
+        let info = stream_info(17);
+        let mut input = frame(0, false, false);
+        input.extend_from_slice(&short_final_frame(1));
+        let decoded = decode_frame_sequence(&input, info).unwrap();
+        assert_eq!(decoded.len(), 2);
+        assert_eq!(decoded[0].block_size(), 16);
+        assert_eq!(decoded[1].block_size(), 1);
     }
 
