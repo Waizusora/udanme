@@ -2,12 +2,14 @@
 mod frame;
 mod frame_crc;
 mod frame_decode;
+mod frame_scan;
 mod metadata;
 mod residual;
 mod subframe;
 mod stereo;
 pub use frame_crc::{FlacFrameCrcError, verify_frame_crc16};
 pub use frame_decode::{FlacDecodedFrame, FlacFrameDecodeError, decode_frame};
+pub use frame_scan::{FlacFrameHeaderCandidate, scan_frame_header_candidates};
 pub use frame::{
     FlacBlockingStrategy, FlacChannelAssignment, FlacFrameHeader, FlacFrameHeaderError,
     parse_frame_header,
