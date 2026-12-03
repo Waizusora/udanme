@@ -66,10 +66,17 @@ This document describes the current scope of `udanme-flac`. It implements metada
     - Checks STREAMINFO frame-size bounds when those bounds are specified and verifies CRC-16.
     - Requires the caller to provide exactly one complete frame; frame boundary discovery is not included.
 
+## Sequential frame decoding
+
+- `decode_frame_sequence` decodes a complete contiguous frame region beginning at offset zero and ending at the final frame footer.
+- Header candidates are accepted as boundaries only after the preceding span passes complete frame decoding, including CRC-16; ordinary sync-like patterns inside payload are skipped.
+- Enforces a stable blocking strategy, contiguous fixed frame numbers or variable sample numbers, and exact non-zero STREAMINFO `total_samples`.
+- Fixed-block streams may use a shorter final frame; a fixed-block size change before the final frame is rejected.
+- This is whole-region decoding, not incremental streaming, metadata parsing, or tag-tolerant file I/O.
+
 ## Not implemented
 
-- Confirmed frame-boundary segmentation across a stream. Header scanning only produces candidates; Stage 20 will validate candidate spans using complete-frame decoding and CRC-16.
-- Continuous FLAC stream decoding.
+- Incremental/continuous FLAC stream decoding with bounded buffering.
 - FLAC encoding.
 - MD5 verification of the complete decoded audio stream.
 - Full-container/file I/O.
