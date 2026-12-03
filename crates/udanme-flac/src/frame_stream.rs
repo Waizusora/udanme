@@ -205,7 +205,7 @@ mod tests {
         crc
     }
 
-    fn oversized_final_frame(number: u8) -> Vec<u8> {
+    fn block_32_frame(number: u8) -> Vec<u8> {
         let mut bytes = vec![0xff, 0xf8, 0x60, 0x00, number, 31];
         bytes.push(crc8(&bytes));
         bytes.push(0x00);
