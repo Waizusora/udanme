@@ -339,4 +339,16 @@ mod tests {
         assert_eq!(decoded[0].block_size(), 16);
         assert_eq!(decoded[1].block_size(), 1);
     }
+    #[test]
+    fn rejects_fixed_block_size_change_before_final_frame() {
+        let info = stream_info(64);
+        let mut input = frame(0, false, false);
+        input.extend_from_slice(&oversized_final_frame(1));
+        input.extend_from_slice(&frame(2, false, false));
+        assert_eq!(
+            decode_frame_sequence(&input, info).err(),
+            Some(FlacFrameSequenceError::FixedBlockSizeChanged)
+        );
+    }
+
 }
