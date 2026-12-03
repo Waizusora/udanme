@@ -456,7 +456,7 @@ mod tests {
     #[test]
     fn rejects_missing_or_misplaced_streaminfo() {
         let mut bytes = b"fLaC".to_vec();
-        bytes.extend_from_slice(&[0x80, 1, 0, 0]);
+        bytes.extend_from_slice(&[0x81, 0, 0, 0]);
         assert_eq!(parse_metadata(&bytes).err(), Some(FlacMetadataError::InvalidStreamInfoBlock));
     }
 }
