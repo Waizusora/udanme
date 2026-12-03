@@ -57,15 +57,33 @@ pub enum FlacMetadataBlock {
     /// STREAMINFO block (always first and unique).
     StreamInfo(FlacStreamInfo),
     /// Padding bytes; all bytes are required to be zero.
-    Padding { length: usize },
+    Padding {
+        /// Number of padding bytes in the block.
+        length: usize,
+    },
     /// Application-specific payload with a four-byte identifier.
-    Application { id: [u8; 4], data: Vec<u8> },
+    Application {
+        /// Four-byte application identifier.
+        id: [u8; 4],
+        /// Remaining application-defined bytes.
+        data: Vec<u8>,
+    },
     /// Ordered seek points.
     SeekTable(Vec<FlacSeekPoint>),
     /// UTF-8 vendor string and comment fields.
-    VorbisComment { vendor: String, comments: Vec<FlacVorbisComment> },
+    VorbisComment {
+        /// UTF-8 vendor string.
+        vendor: String,
+        /// Ordered Vorbis comment fields.
+        comments: Vec<FlacVorbisComment>,
+    },
     /// Defined metadata types not decoded by this stage (CUESHEET and PICTURE).
-    Opaque { kind: u8, data: Vec<u8> },
+    Opaque {
+        /// Numeric metadata type (5 for CUESHEET or 6 for PICTURE).
+        kind: u8,
+        /// Uninterpreted metadata payload bytes.
+        data: Vec<u8>,
+    },
 }
 impl FlacMetadataBlock {
     /// Returns the numeric FLAC metadata block type.
