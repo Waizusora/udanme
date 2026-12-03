@@ -65,6 +65,7 @@ fn wave_pcm_data(wave: &[u8], expected_bits: u8) -> Vec<u8> {
 
     let mut offset = 12usize;
     let mut pcm = None;
+    let mut container_bits = None;
     let mut format_valid = false;
     while offset + 8 <= wave.len() {
         let chunk_id = &wave[offset..offset + 4];
@@ -103,6 +104,7 @@ fn wave_pcm_data(wave: &[u8], expected_bits: u8) -> Vec<u8> {
                 }
                 other => panic!("reference WAVE format {other} is not integer PCM"),
             }
+            container_bits = Some(container_bits);
             format_valid = true;
         } else if chunk_id == b"data" {
             pcm = Some(wave[start..end].to_vec());
@@ -112,7 +114,23 @@ fn wave_pcm_data(wave: &[u8], expected_bits: u8) -> Vec<u8> {
     }
 
     assert!(format_valid, "reference WAVE fmt chunk is missing");
-    pcm.expect("reference WAVE data chunk is missing")
+    let mut pcm = pcm.expect("reference WAVE data chunk is missing");
+    let container_bits = container_bits.expect("reference WAVE container width is missing");
+    let shift = container_bits.saturating_sub(u16::from(expected_bits));
+    if shift != 0 {
+        let bytes_per_sample = usize::from(container_bits).div_ceil(8);
+        assert_eq!(pcm.len() % bytes_per_sample, 0, "WAVE PCM data is not sample-aligned");
+        for sample_bytes in pcm.chunks_exact_mut(bytes_per_sample) {
+            let mut extended = [0u8; 8];
+            extended[..bytes_per_sample].copy_from_slice(sample_bytes);
+            if sample_bytes[bytes_per_sample - 1] & 0x80 != 0 {
+                extended[bytes_per_sample..].fill(0xff);
+            }
+            let normalized = i64::from_le_bytes(extended) >> shift;
+            sample_bytes.copy_from_slice(&normalized.to_le_bytes()[..bytes_per_sample]);
+        }
+    }
+    pcm
 }
 
 fn udanme_pcm(decoded: &udanme_flac::FlacDecodedFile) -> Vec<u8> {
@@ -150,7 +168,16 @@ fn valid_corpus_matches_reference_pcm_byte_for_byte() {
         });
         let actual = udanme_pcm(&decoded);
         let expected = reference_pcm(&path, decoded.metadata().stream_info().bits_per_sample());
-        assert_eq!(actual, expected, "PCM mismatch for {} ({coverage})", path.display());
+        if actual != expected {
+            let mismatch = actual.iter().zip(&expected).position(|(left, right)| left != right);
+            panic!(
+                "PCM mismatch for {} ({coverage}); first differing byte: {:?}; lengths: Udanme={}, reference={}",
+                path.display(),
+                mismatch,
+                actual.len(),
+                expected.len()
+            );
+        }
         assert_eq!(
             decoded.samples_per_channel(),
             decoded.metadata().stream_info().total_samples(),
