@@ -92,8 +92,10 @@ impl FlacFrameStreamDecoder {
         let frame = decode_frame(&self.buffer, self.stream_info)
             .map_err(FlacFrameSequenceError::Frame)?;
         if let Some(previous) = self.previous {
+            let previous_block_size = usize::try_from(previous.block_size())
+                .map_err(|_| FlacFrameSequenceError::FixedBlockSizeChanged)?;
             if frame.header().blocking_strategy() == crate::FlacBlockingStrategy::Fixed
-                && frame.block_size() > previous.block_size()
+                && frame.block_size() > previous_block_size
             {
                 return Err(FlacFrameSequenceError::FixedBlockSizeChanged);
             }
@@ -131,8 +133,10 @@ impl FlacFrameStreamDecoder {
                     return Err(FlacFrameSequenceError::NonFinalBlockTooSmall);
                 }
                 if let Some(previous) = self.previous {
+                    let previous_block_size = usize::try_from(previous.block_size())
+                        .map_err(|_| FlacFrameSequenceError::FixedBlockSizeChanged)?;
                     if frame.header().blocking_strategy() == crate::FlacBlockingStrategy::Fixed
-                        && previous.block_size() != frame.block_size()
+                        && previous_block_size != frame.block_size()
                     {
                         return Err(FlacFrameSequenceError::FixedBlockSizeChanged);
                     }
@@ -332,7 +336,7 @@ mod tests {
         let info = stream_info(64);
         let mut decoder = FlacFrameStreamDecoder::new(info, 128).unwrap();
         assert!(decoder.push(&frame(0)).unwrap().is_empty());
-        assert_eq!(decoder.push(&oversized_final_frame(1)).unwrap().len(), 1);
+        assert_eq!(decoder.push(&block_32_frame(1)).unwrap().len(), 1);
         assert_eq!(
             decoder.push(&frame(2)).err(),
             Some(FlacFrameSequenceError::FixedBlockSizeChanged)
