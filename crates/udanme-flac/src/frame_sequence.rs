@@ -318,7 +318,6 @@ mod tests {
         );
     }
 
-}
     #[test]
     fn rejects_a_short_non_final_frame_but_allows_a_short_final_frame() {
         let info = stream_info_with_minimum(32, 32);
@@ -340,4 +339,4 @@ mod tests {
         assert_eq!(decoded[0].block_size(), 16);
         assert_eq!(decoded[1].block_size(), 1);
     }
-
+}
