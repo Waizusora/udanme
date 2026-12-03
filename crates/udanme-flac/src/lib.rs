@@ -2,6 +2,7 @@
 mod frame;
 mod frame_crc;
 mod frame_decode;
+mod file_decode;
 mod frame_scan;
 mod frame_sequence;
 mod frame_stream;
@@ -12,6 +13,7 @@ mod subframe;
 mod stereo;
 pub use frame_crc::{FlacFrameCrcError, verify_frame_crc16};
 pub use frame_decode::{FlacDecodedFrame, FlacFrameDecodeError, decode_frame};
+pub use file_decode::{FlacDecodedFile, FlacFileDecodeError, decode_file};
 pub use frame_scan::{FlacFrameHeaderCandidate, scan_frame_header_candidates};
 pub use frame_sequence::{FlacFrameSequenceError, decode_frame_sequence};
 pub use frame_stream::FlacFrameStreamDecoder;

@@ -1,6 +1,6 @@
 # FLAC implementation status
 
-This document describes the current scope of `udanme-flac`. It implements metadata parsing, frame decoding, bounded incremental frame processing, and PCM MD5 verification. FLAC encoding and full-container/file I/O are not implemented.
+This document describes the current scope of `udanme-flac`. It implements metadata parsing, frame decoding, bounded incremental frame processing, PCM MD5 verification, and a whole-file FLAC decoding convenience API. FLAC encoding is not implemented.
 
 ## Implemented
 
@@ -65,6 +65,13 @@ This document describes the current scope of `udanme-flac`. It implements metada
     - Validates zero alignment padding (at most seven bits) before the CRC-16 footer.
     - Checks STREAMINFO frame-size bounds when those bounds are specified and verifies CRC-16.
     - Requires the caller to provide exactly one complete frame; frame boundary discovery is not included.
+
+12. **Whole-file decoding**
+    - Parses the metadata section and locates the first audio frame.
+    - Decodes the complete contiguous frame region and validates frame numbering and STREAMINFO sample count.
+    - Verifies decoded PCM against the STREAMINFO MD5 signature, when present.
+    - Returns the metadata summary, decoded frames, sample count, and MD5 verification status.
+    - Skips defined metadata payloads without interpreting their internal structures; metadata payloads are not retained in the returned summary.
 
 ## Sequential frame decoding
 
