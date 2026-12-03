@@ -79,10 +79,10 @@ fn wave_pcm_data(wave: &[u8], expected_bits: u8) -> Vec<u8> {
         if chunk_id == b"fmt " {
             assert!(chunk_size >= 16, "reference WAVE fmt chunk is truncated");
             let audio_format = u16::from_le_bytes([wave[start], wave[start + 1]]);
-            let container_bits = u16::from_le_bytes([wave[start + 14], wave[start + 15]]);
+            let bits_in_container = u16::from_le_bytes([wave[start + 14], wave[start + 15]]);
             match audio_format {
                 1 => assert_eq!(
-                    container_bits,
+                    bits_in_container,
                     u16::from(expected_bits),
                     "reference WAVE PCM bit depth changed"
                 ),
@@ -97,14 +97,14 @@ fn wave_pcm_data(wave: &[u8], expected_bits: u8) -> Vec<u8> {
                         "reference WAVE valid bit depth changed"
                     );
                     assert_eq!(
-                        container_bits,
+                        bits_in_container,
                         u16::from(expected_bits).div_ceil(8) * 8,
                         "reference WAVE container width changed"
                     );
                 }
                 other => panic!("reference WAVE format {other} is not integer PCM"),
             }
-            container_bits = Some(container_bits);
+            container_bits = Some(bits_in_container);
             format_valid = true;
         } else if chunk_id == b"data" {
             pcm = Some(wave[start..end].to_vec());
