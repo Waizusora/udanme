@@ -105,8 +105,10 @@ pub fn decode_frame_sequence(
             return Err(FlacFrameSequenceError::NonFinalBlockTooSmall);
         }
         if let Some(previous) = previous {
+            let previous_block_size = usize::try_from(previous.block_size())
+                .map_err(|_| FlacFrameSequenceError::FixedBlockSizeChanged)?;
             if frame.header().blocking_strategy() == FlacBlockingStrategy::Fixed
-                && previous.block_size() != frame.block_size()
+                && previous_block_size != frame.block_size()
             {
                 return Err(FlacFrameSequenceError::FixedBlockSizeChanged);
             }
@@ -123,8 +125,10 @@ pub fn decode_frame_sequence(
     let final_frame = decode_frame(&input[frame_start..], stream_info)
         .map_err(FlacFrameSequenceError::Frame)?;
     if let Some(previous) = previous {
+        let previous_block_size = usize::try_from(previous.block_size())
+            .map_err(|_| FlacFrameSequenceError::FixedBlockSizeChanged)?;
         if final_frame.header().blocking_strategy() == FlacBlockingStrategy::Fixed
-            && final_frame.block_size() > previous.block_size()
+            && final_frame.block_size() > previous_block_size
         {
             return Err(FlacFrameSequenceError::FixedBlockSizeChanged);
         }
