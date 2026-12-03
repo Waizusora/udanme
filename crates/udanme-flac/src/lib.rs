@@ -1,9 +1,11 @@
 //! FLAC metadata, frame-header, subframe-header, and residual decoding primitives.
 mod frame;
+mod frame_crc;
 mod metadata;
 mod residual;
 mod subframe;
 mod stereo;
+pub use frame_crc::{FlacFrameCrcError, verify_frame_crc16};
 pub use frame::{
     FlacBlockingStrategy, FlacChannelAssignment, FlacFrameHeader, FlacFrameHeaderError,
     parse_frame_header,
