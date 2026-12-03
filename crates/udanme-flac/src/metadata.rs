@@ -88,7 +88,7 @@ impl FlacMetadataBlock {
     pub const fn kind(&self) -> u8 {
         match self { Self::StreamInfo(_) => 0, Self::Padding { .. } => 1,
             Self::Application { .. } => 2, Self::SeekTable(_) => 3,
-            Self::VorbisComment { .. } => 4, Self::Opaque { kind, .. } => *kind }
+            Self::VorbisComment { .. } => 4, Self::CueSheet(_) => 5, Self::Picture(_) => 6 }
     }
 }
 
