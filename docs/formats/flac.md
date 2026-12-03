@@ -42,9 +42,13 @@ This document describes the current scope of `udanme-flac`. It is an incremental
    - Applies arithmetic right shifts and checked left shifts according to the signed quantization shift.
    - Checks reconstructed sample-width bounds and restores wasted bits.
 
+8. **Stereo decorrelation reconstruction**
+   - Reconstructs left-side, side-right, and mid-side stereo assignments.
+   - Validates side-channel width, base-channel width, equal block lengths, and final PCM range.
+   - Restores the mid-side low bit from side-channel parity as specified by RFC 9639.
+
 ## Not implemented
 
-- Stereo decorrelation reconstruction.
 - Frame CRC-16 verification.
 - Complete frame/stream decoding or encoding.
 
@@ -52,4 +56,4 @@ This document describes the current scope of `udanme-flac`. It is an incremental
 
 Parsing is incremental and bit-addressed. Each parser reports the number of bits or bytes consumed so callers can continue without assuming byte alignment. Malformed and truncated input is rejected with typed errors. Residual partitions are bounded to 65,535 samples per call.
 
-The next decoding work is stereo decorrelation and frame CRC-16 validation. The current implementation must not be described as a complete FLAC frame or stream decoder.
+The next decoding work is frame CRC-16 validation. The current implementation must not be described as a complete FLAC frame or stream decoder.

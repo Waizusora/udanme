@@ -3,6 +3,7 @@ mod frame;
 mod metadata;
 mod residual;
 mod subframe;
+mod stereo;
 pub use frame::{
     FlacBlockingStrategy, FlacChannelAssignment, FlacFrameHeader, FlacFrameHeaderError,
     parse_frame_header,
@@ -19,3 +20,4 @@ pub use subframe::{
     decode_fixed_subframe, decode_lpc_subframe,
     effective_channel_bits, parse_subframe_header,
 };
+pub use stereo::{FlacStereoDecodeError, FlacStereoSamples, reconstruct_stereo};
