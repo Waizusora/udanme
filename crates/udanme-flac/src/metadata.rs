@@ -580,11 +580,64 @@ mod tests {
         assert!(points[2].is_placeholder());
     }
 
+    fn valid_cuesheet(is_cd: bool) -> Vec<u8> {
+        let mut data = vec![0u8; 396];
+        if is_cd { data[..13].copy_from_slice(b"1234567890123"); }
+        data[128..136].copy_from_slice(&(if is_cd { 88_200u64 } else { 0 }).to_be_bytes());
+        if is_cd { data[136] = 0x80; }
+        data[395] = 2;
+        let mut track = vec![0u8; 36]; track[8] = 1; track[35] = 1;
+        data.extend_from_slice(&track);
+        let mut index = vec![0u8; 12]; index[8] = 1; data.extend_from_slice(&index);
+        let mut lead_out = vec![0u8; 36];
+        lead_out[..8].copy_from_slice(&588u64.to_be_bytes());
+        lead_out[8] = if is_cd { 170 } else { 255 }; data.extend_from_slice(&lead_out);
+        data
+    }
+    fn picture(media: &[u8], description: &[u8], payload: &[u8], kind: u32) -> Vec<u8> {
+        let mut data = Vec::new(); data.extend_from_slice(&kind.to_be_bytes());
+        data.extend_from_slice(&(media.len() as u32).to_be_bytes()); data.extend_from_slice(media);
+        data.extend_from_slice(&(description.len() as u32).to_be_bytes()); data.extend_from_slice(description);
+        for value in [640u32, 480, 24, 0] { data.extend_from_slice(&value.to_be_bytes()); }
+        data.extend_from_slice(&(payload.len() as u32).to_be_bytes()); data.extend_from_slice(payload); data
+    }
     #[test]
-    fn preserves_cuesheet_and_picture_payloads_opaquely() {
-        let (metadata, _) = parse_metadata(&file(&[(5, vec![1, 2]), (6, vec![3, 4])])).unwrap();
-        assert_eq!(metadata.blocks()[1], FlacMetadataBlock::Opaque { kind: 5, data: vec![1, 2] });
-        assert_eq!(metadata.blocks()[2], FlacMetadataBlock::Opaque { kind: 6, data: vec![3, 4] });
+    fn parses_typed_cuesheet_tracks_and_indices() {
+        let (metadata, _) = parse_metadata(&file(&[(5, valid_cuesheet(true))])).unwrap();
+        let FlacMetadataBlock::CueSheet(cue) = &metadata.blocks()[1] else { panic!("expected cuesheet"); };
+        assert!(cue.is_cd()); assert_eq!(cue.media_catalog_number(), "1234567890123");
+        assert_eq!(cue.lead_in_samples(), 88_200); assert_eq!(cue.tracks()[0].number(), 1);
+        assert_eq!(cue.tracks()[0].indices()[0].number(), 1); assert_eq!(cue.tracks()[1].number(), 170);
+    }
+    #[test]
+    fn parses_picture_binary_and_uri_payloads() {
+        let image = picture(b"image/png", "Cover Å".as_bytes(), &[0x89, b'P', b'N', b'G'], 3);
+        let uri = picture(b"-->", b"remote", b"https://example.test/cover.png", 4);
+        let (metadata, _) = parse_metadata(&file(&[(6, image), (6, uri)])).unwrap();
+        let FlacMetadataBlock::Picture(cover) = &metadata.blocks()[1] else { panic!("expected picture"); };
+        assert_eq!(cover.media_type(), "image/png"); assert_eq!(cover.description(), "Cover Å");
+        assert_eq!(cover.width(), 640); assert_eq!(cover.data(), &[0x89, b'P', b'N', b'G']);
+        let FlacMetadataBlock::Picture(link) = &metadata.blocks()[2] else { panic!("expected picture"); };
+        assert!(link.is_uri()); assert_eq!(link.data(), b"https://example.test/cover.png");
+    }
+    #[test]
+    fn rejects_malformed_cuesheet_reserved_bits_and_tracks() {
+        let mut invalid = valid_cuesheet(false); invalid[136] = 1;
+        assert_eq!(parse_metadata(&file(&[(5, invalid)])).err(), Some(FlacMetadataError::InvalidCueSheet));
+        let mut invalid = valid_cuesheet(false); invalid[404] = 0;
+        assert_eq!(parse_metadata(&file(&[(5, invalid)])).err(), Some(FlacMetadataError::InvalidCueSheet));
+        assert_eq!(parse_metadata(&file(&[(5, vec![0; 395])])).err(), Some(FlacMetadataError::InvalidCueSheet));
+    }
+    #[test]
+    fn rejects_invalid_picture_lengths_text_types_and_duplicate_icons() {
+        assert_eq!(parse_metadata(&file(&[(6, vec![0; 7])])).err(), Some(FlacMetadataError::InvalidPicture));
+        assert_eq!(parse_metadata(&file(&[(6, picture(b"image/png", &[0xff], b"x", 3))])).err(),
+            Some(FlacMetadataError::InvalidPicture));
+        assert_eq!(parse_metadata(&file(&[(6, picture(b"image/png", b"", b"x", 21))])).err(),
+            Some(FlacMetadataError::InvalidPicture));
+        let icon = picture(b"image/png", b"icon", b"x", 1);
+        assert_eq!(parse_metadata(&file(&[(6, icon.clone()), (6, icon)])).err(),
+            Some(FlacMetadataError::DuplicatePictureType));
     }
 
     #[test]
