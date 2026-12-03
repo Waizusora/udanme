@@ -8,7 +8,9 @@ This document describes the current scope of `udanme-flac`. It implements metada
    - Validates the `fLaC` marker and metadata block boundaries.
    - Requires STREAMINFO to be the first and only STREAMINFO block, with its mandated 34-byte payload.
    - Validates block sizes, sample rate, channel count, bit depth, and frame-size bounds.
-   - Skips payloads of other defined metadata block types.
+   - Parses PADDING (zero-fill), APPLICATION (four-byte ID), SEEKTABLE (18-byte entries and ordering), and VORBIS_COMMENT (UTF-8 vendor/fields).
+   - Retains CUESHEET and PICTURE payloads opaquely; rejects reserved metadata types 7–126 and forbidden type 127.
+   - Enforces unique SEEKTABLE and VORBIS_COMMENT blocks while allowing multiple PADDING and APPLICATION blocks.
 
 2. **Frame headers**
    - Parses blocking strategy, coded frame/sample number, block size, sample rate, channel assignment, and sample size.
@@ -71,7 +73,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
     - Decodes the complete contiguous frame region and validates frame numbering and STREAMINFO sample count.
     - Verifies decoded PCM against the STREAMINFO MD5 signature, when present.
     - Returns the metadata summary, decoded frames, sample count, and MD5 verification status.
-    - Skips defined metadata payloads without interpreting their internal structures; metadata payloads are not retained in the returned summary.
+    - Retains typed metadata blocks and opaque CUESHEET/PICTURE payloads in the returned metadata model.
 
 ## Sequential frame decoding
 
@@ -91,10 +93,9 @@ This document describes the current scope of `udanme-flac`. It implements metada
 
 ## Not implemented
 
-- Incremental/continuous FLAC stream decoding with bounded buffering.
-- FLAC encoding.
-- MD5 verification of the complete decoded audio stream.
-- Full-container/file I/O.
+- Typed CUESHEET and PICTURE parsing.
+- Incremental whole-file decoding that emits completed file objects without retaining all decoded frames.
+- FLAC encoding and native file-system I/O/seeking.
 
 ## Validation model
 

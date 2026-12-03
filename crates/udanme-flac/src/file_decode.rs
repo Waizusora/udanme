@@ -168,7 +168,7 @@ mod tests {
     fn skips_defined_metadata_blocks_before_audio() {
         let mut file = valid_file();
         file[4] = 0x00; // STREAMINFO is no longer the last metadata block.
-        file.splice(42..42, [0x82, 0, 0, 2, 0xaa, 0x55]);
+        file.splice(42..42, [0x82, 0, 0, 4, b'T', b'E', b'S', b'T']);
         let decoded = decode_file(&file).unwrap();
         assert_eq!(decoded.metadata().metadata_blocks(), 2);
         assert_eq!(decoded.frames().len(), 1);
