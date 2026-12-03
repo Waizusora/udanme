@@ -99,7 +99,8 @@ pub fn decode_frame_sequence(
         .map_err(FlacFrameSequenceError::Frame)?;
     validate_successor(previous, final_frame.header().blocking_strategy(),
         final_frame.header().coded_number(), final_frame.header().block_size())?;
-    decoded_samples = decoded_samples.checked_add(u64::from(final_frame.block_size()))
+    decoded_samples = decoded_samples.checked_add(u64::try_from(final_frame.block_size())
+        .map_err(|_| FlacFrameSequenceError::TotalSamplesMismatch)?)
         .ok_or(FlacFrameSequenceError::TotalSamplesMismatch)?;
     frames.push(final_frame);
 
