@@ -90,7 +90,7 @@ pub fn decode_frame_sequence(
     let mut frames = Vec::new();
     let mut frame_start = 0usize;
     let mut decoded_samples = 0u64;
-    let mut previous = None;
+    let mut previous: Option<crate::FlacFrameHeader> = None;
 
     for candidate in &candidates {
         if candidate.offset() <= frame_start {
@@ -343,7 +343,7 @@ mod tests {
     fn rejects_fixed_block_size_change_before_final_frame() {
         let info = stream_info(64);
         let mut input = frame(0, false, false);
-        input.extend_from_slice(&oversized_final_frame(1));
+        input.extend_from_slice(&block_32_frame(1));
         input.extend_from_slice(&frame(2, false, false));
         assert_eq!(
             decode_frame_sequence(&input, info).err(),
