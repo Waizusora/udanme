@@ -318,7 +318,7 @@ impl std::error::Error for FlacSubframeDecodeError {}
 
 /// Decoded samples and the number of payload bits consumed.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FlacSubframeSamples { samples: Vec<i64>, consumed_bits: usize }
+pub struct FlacSubframeSamples { pub(crate) samples: Vec<i64>, pub(crate) consumed_bits: usize }
 impl FlacSubframeSamples {
     /// Returns the decoded samples in channel order.
     #[must_use]
