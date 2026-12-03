@@ -1,0 +1,44 @@
+name: FLAC fuzzing
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flac-fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: ${{ matrix.target }} fuzz target
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [metadata, whole_file, frame_header]
+    steps:
+      - name: Download source archive
+        env:
+          REPOSITORY: ${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 3 \
+            "https://codeload.github.com/${REPOSITORY}/tar.gz/${REVISION}" \
+            --output "${RUNNER_TEMP}/source.tar.gz"
+          tar -tzf "${RUNNER_TEMP}/source.tar.gz" >/dev/null
+          tar -xzf "${RUNNER_TEMP}/source.tar.gz" \
+            --strip-components=1 -C "${GITHUB_WORKSPACE}"
+
+      - name: Install nightly Rust
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+
+      - name: Run ${{ matrix.target }} fuzz target
+        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=45 -print_final_stats=1
