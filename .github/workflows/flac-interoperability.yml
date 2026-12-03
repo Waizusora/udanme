@@ -17,8 +17,18 @@ jobs:
     name: CC0 corpus differential tests
     runs-on: ubuntu-latest
     steps:
-      - name: Check out Udanme
-        uses: actions/checkout@v5
+      - name: Download Udanme source archive
+        env:
+          REPOSITORY: ${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 3 \
+            "https://codeload.github.com/${REPOSITORY}/tar.gz/${REVISION}" \
+            --output "${RUNNER_TEMP}/udanme-source.tar.gz"
+          tar -tzf "${RUNNER_TEMP}/udanme-source.tar.gz" >/dev/null
+          tar -xzf "${RUNNER_TEMP}/udanme-source.tar.gz" \
+            --strip-components=1 -C "${GITHUB_WORKSPACE}"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
