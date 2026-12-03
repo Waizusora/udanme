@@ -9,6 +9,7 @@ authors.workspace = true
 description = "FLAC metadata and frame-header parsing for udanme"
 
 [dependencies]
+md-5 = "0.10"
 
 [lints]
 workspace = true

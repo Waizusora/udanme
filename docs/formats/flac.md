@@ -1,6 +1,6 @@
 # FLAC implementation status
 
-This document describes the current scope of `udanme-flac`. It implements metadata parsing, frame-header candidate scanning, and caller-delimited single-frame decoding. It is not yet a complete FLAC stream decoder or encoder.
+This document describes the current scope of `udanme-flac`. It implements metadata parsing, frame decoding, bounded incremental frame processing, and PCM MD5 verification. FLAC encoding and full-container/file I/O are not implemented.
 
 ## Implemented
 
@@ -78,7 +78,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
 
 - `FlacFrameStreamDecoder` accepts arbitrary input chunks and retains incomplete frame data in a caller-bounded buffer.
 - Emits a frame only after the next candidate boundary is confirmed by full frame decoding and CRC-16; the final pending frame is returned by `finish()`.
-- Processes large chunks in bounded pieces and reports `BufferLimitExceeded` if the configured buffer cannot hold enough data to establish a boundary.
+- Each pushed chunk must fit in the remaining buffer capacity; `BufferLimitExceeded` is returned when it does not.
 - `finish()` validates the final frame and non-zero STREAMINFO `total_samples`; calls after finishing are rejected.
 - The API starts at the first frame and handles frame bytes only. Metadata parsing, tags, seeking, asynchronous I/O, and transport backpressure remain caller responsibilities.
 

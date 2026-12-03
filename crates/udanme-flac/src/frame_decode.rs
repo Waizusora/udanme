@@ -11,8 +11,8 @@ use crate::{
 /// A fully reconstructed FLAC audio frame.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FlacDecodedFrame {
-    header: FlacFrameHeader,
-    channels: Vec<Vec<i64>>,
+    pub(crate) header: FlacFrameHeader,
+    pub(crate) channels: Vec<Vec<i64>>,
 }
 
 impl FlacDecodedFrame {

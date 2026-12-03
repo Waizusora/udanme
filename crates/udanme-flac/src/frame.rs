@@ -27,14 +27,14 @@ pub enum FlacChannelAssignment {
 /// Validated fields extracted from a FLAC frame header.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FlacFrameHeader {
-    strategy: FlacBlockingStrategy,
-    number: u64,
-    block: u32,
-    rate: u32,
-    assignment: FlacChannelAssignment,
-    channels: u8,
-    bits: u8,
-    size: usize,
+    pub(crate) strategy: FlacBlockingStrategy,
+    pub(crate) number: u64,
+    pub(crate) block: u32,
+    pub(crate) rate: u32,
+    pub(crate) assignment: FlacChannelAssignment,
+    pub(crate) channels: u8,
+    pub(crate) bits: u8,
+    pub(crate) size: usize,
 }
 
 impl FlacFrameHeader {
