@@ -54,7 +54,7 @@ fn reference_pcm(path: &Path) -> Vec<u8> {
 
 fn udanme_pcm(decoded: &udanme_flac::FlacDecodedFile) -> Vec<u8> {
     let stream_info = decoded.metadata().stream_info();
-    let bytes_per_sample = (usize::from(stream_info.bits_per_sample()) + 7) / 8;
+    let bytes_per_sample = usize::from(stream_info.bits_per_sample()).div_ceil(8);
     let mut pcm = Vec::new();
 
     for frame in decoded.frames() {
