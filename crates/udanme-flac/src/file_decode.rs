@@ -207,4 +207,33 @@ mod tests {
             Some(FlacFileDecodeError::Metadata(FlacMetadataError::InvalidMarker))
         );
     }
+    /// RFC 9639 Appendix D.1, a complete independently specified FLAC file.
+    #[test]
+    fn decodes_rfc_9639_appendix_d1_reference_file() {
+        let file = [
+            0x66, 0x4c, 0x61, 0x43, 0x80, 0x00, 0x00, 0x22,
+            0x10, 0x00, 0x10, 0x00, 0x00, 0x00, 0x0f, 0x00,
+            0x00, 0x0f, 0x0a, 0xc4, 0x42, 0xf0, 0x00, 0x00,
+            0x00, 0x01, 0x3e, 0x84, 0xb4, 0x18, 0x07, 0xdc,
+            0x69, 0x03, 0x07, 0x58, 0x6a, 0x3d, 0xad, 0x1a,
+            0x2e, 0x0f, 0xff, 0xf8, 0x69, 0x18, 0x00, 0x00,
+            0xbf, 0x03, 0x58, 0xfd, 0x03, 0x12, 0x8b, 0xaa,
+            0x9a,
+        ];
+
+        let decoded = decode_file(&file).unwrap();
+        let info = decoded.metadata().stream_info();
+
+        assert_eq!(info.sample_rate(), 44_100);
+        assert_eq!(info.channels(), 2);
+        assert_eq!(info.bits_per_sample(), 16);
+        assert_eq!(info.total_samples(), 1);
+        assert_eq!(decoded.frames().len(), 1);
+        assert_eq!(decoded.frames()[0].block_size(), 1);
+        assert_eq!(decoded.frames()[0].channel(0), Some(&[25_588][..]));
+        assert_eq!(decoded.frames()[0].channel(1), Some(&[10_416][..]));
+        assert_eq!(decoded.samples_per_channel(), 1);
+        assert_eq!(decoded.md5_status(), FlacMd5Status::Verified);
+    }
+
 }
