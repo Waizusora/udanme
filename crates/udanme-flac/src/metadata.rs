@@ -77,13 +77,10 @@ pub enum FlacMetadataBlock {
         /// Ordered Vorbis comment fields.
         comments: Vec<FlacVorbisComment>,
     },
-    /// Defined metadata types not decoded by this stage (CUESHEET and PICTURE).
-    Opaque {
-        /// Numeric metadata type (5 for CUESHEET or 6 for PICTURE).
-        kind: u8,
-        /// Uninterpreted metadata payload bytes.
-        data: Vec<u8>,
-    },
+    /// Parsed CUESHEET tracks and index points.
+    CueSheet(FlacCueSheet),
+    /// Parsed picture metadata and its image or URI payload.
+    Picture(FlacPicture),
 }
 impl FlacMetadataBlock {
     /// Returns the numeric FLAC metadata block type.
@@ -147,6 +144,12 @@ pub enum FlacMetadataError {
     InvalidVorbisComment,
     /// More than one VORBIS_COMMENT block was present.
     DuplicateVorbisComment,
+    /// A CUESHEET block has invalid fields or track/index structure.
+    InvalidCueSheet,
+    /// A PICTURE block has invalid lengths, text, or picture type.
+    InvalidPicture,
+    /// A singleton PICTURE type (1 or 2) occurs more than once.
+    DuplicatePictureType,
 }
 impl core::fmt::Display for FlacMetadataError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -157,6 +160,9 @@ impl core::fmt::Display for FlacMetadataError {
             Self::InvalidApplication => "invalid APPLICATION block", Self::InvalidSeekTable => "invalid SEEKTABLE block",
             Self::DuplicateSeekTable => "duplicate SEEKTABLE block", Self::InvalidVorbisComment => "invalid VORBIS_COMMENT block",
             Self::DuplicateVorbisComment => "duplicate VORBIS_COMMENT block",
+            Self::InvalidCueSheet => "invalid CUESHEET block",
+            Self::InvalidPicture => "invalid PICTURE block",
+            Self::DuplicatePictureType => "duplicate singleton PICTURE type",
         })
     }
 }
@@ -165,8 +171,8 @@ impl std::error::Error for FlacMetadataError {}
 /// Parses the FLAC marker and all metadata blocks.
 ///
 /// STREAMINFO must be the first and only STREAMINFO block. PADDING,
-/// APPLICATION, SEEKTABLE, and VORBIS_COMMENT are parsed and validated.
-/// CUESHEET and PICTURE payloads are retained opaquely. Metadata types
+/// APPLICATION, SEEKTABLE, VORBIS_COMMENT, CUESHEET, and PICTURE are
+/// parsed and validated. Metadata types
 /// 7 through 126 are reserved and rejected.
 ///
 /// # Errors
@@ -180,6 +186,7 @@ pub fn parse_metadata(input: &[u8]) -> Result<(FlacMetadata, usize), FlacMetadat
     let mut blocks = Vec::new();
     let mut seen_seek_table = false;
     let mut seen_vorbis_comment = false;
+    let mut seen_picture_icons = [false; 2];
     while !last {
         let header_end = offset.checked_add(4).ok_or(FlacMetadataError::TruncatedMetadata)?;
         let header = input.get(offset..header_end).ok_or(FlacMetadataError::TruncatedMetadata)?;
@@ -219,7 +226,16 @@ pub fn parse_metadata(input: &[u8]) -> Result<(FlacMetadata, usize), FlacMetadat
                 let (vendor, comments) = parse_vorbis_comment(payload)?;
                 FlacMetadataBlock::VorbisComment { vendor, comments }
             }
-            5 | 6 => FlacMetadataBlock::Opaque { kind, data: payload.to_vec() },
+            5 => FlacMetadataBlock::CueSheet(parse_cuesheet(payload)?),
+            6 => {
+                let picture = parse_picture(payload)?;
+                if (1..=2).contains(&picture.picture_type) {
+                    let slot = usize::try_from(picture.picture_type - 1).expect("picture type index");
+                    if seen_picture_icons[slot] { return Err(FlacMetadataError::DuplicatePictureType); }
+                    seen_picture_icons[slot] = true;
+                }
+                FlacMetadataBlock::Picture(picture)
+            },
             _ => return Err(FlacMetadataError::ReservedBlockType),
         };
         blocks.push(block);
@@ -229,6 +245,158 @@ pub fn parse_metadata(input: &[u8]) -> Result<(FlacMetadata, usize), FlacMetadat
         stream_info: stream_info.ok_or(FlacMetadataError::InvalidStreamInfoBlock)?,
         blocks,
     }, offset))
+}
+
+
+/// Parsed CUESHEET index point.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FlacCueSheetIndex { offset: u64, number: u8 }
+impl FlacCueSheetIndex {
+    /// Sample offset relative to the containing track.
+    #[must_use] pub const fn offset(self) -> u64 { self.offset }
+    /// Index number.
+    #[must_use] pub const fn number(self) -> u8 { self.number }
+}
+/// Parsed CUESHEET track.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FlacCueSheetTrack { offset: u64, number: u8, is_audio: bool, pre_emphasis: bool, isrc: [u8;12], indices: Vec<FlacCueSheetIndex> }
+impl FlacCueSheetTrack {
+    /// First-index sample offset from the audio stream start.
+    #[must_use] pub const fn offset(&self) -> u64 { self.offset }
+    /// Track number (170 or 255 for lead-out).
+    #[must_use] pub const fn number(&self) -> u8 { self.number }
+    /// Whether the track contains audio.
+    #[must_use] pub const fn is_audio(&self) -> bool { self.is_audio }
+    /// Pre-emphasis flag.
+    #[must_use] pub const fn pre_emphasis(&self) -> bool { self.pre_emphasis }
+    /// Twelve-byte ISRC, all zeroes when absent.
+    #[must_use] pub const fn isrc(&self) -> [u8;12] { self.isrc }
+    /// Ordered index points.
+    #[must_use] pub fn indices(&self) -> &[FlacCueSheetIndex] { &self.indices }
+}
+/// Parsed CUESHEET metadata.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FlacCueSheet { media_catalog_number: String, lead_in_samples: u64, is_cd: bool, tracks: Vec<FlacCueSheetTrack> }
+impl FlacCueSheet {
+    /// Media catalog number without zero padding.
+    #[must_use] pub fn media_catalog_number(&self) -> &str { &self.media_catalog_number }
+    /// Lead-in length in samples.
+    #[must_use] pub const fn lead_in_samples(&self) -> u64 { self.lead_in_samples }
+    /// Whether this is a CD-DA cuesheet.
+    #[must_use] pub const fn is_cd(&self) -> bool { self.is_cd }
+    /// Tracks in order, with lead-out last.
+    #[must_use] pub fn tracks(&self) -> &[FlacCueSheetTrack] { &self.tracks }
+}
+/// Parsed PICTURE metadata.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FlacPicture { picture_type: u32, media_type: String, description: String, width: u32, height: u32, color_depth: u32, colors: u32, data: Vec<u8> }
+impl FlacPicture {
+    /// Picture type (0 through 20).
+    #[must_use] pub const fn picture_type(&self) -> u32 { self.picture_type }
+    /// Media type or URI marker.
+    #[must_use] pub fn media_type(&self) -> &str { &self.media_type }
+    /// UTF-8 description.
+    #[must_use] pub fn description(&self) -> &str { &self.description }
+    /// Informational width in pixels.
+    #[must_use] pub const fn width(&self) -> u32 { self.width }
+    /// Informational height in pixels.
+    #[must_use] pub const fn height(&self) -> u32 { self.height }
+    /// Informational color depth.
+    #[must_use] pub const fn color_depth(&self) -> u32 { self.color_depth }
+    /// Informational indexed-color count.
+    #[must_use] pub const fn colors(&self) -> u32 { self.colors }
+    /// Original image or URI payload.
+    #[must_use] pub fn data(&self) -> &[u8] { &self.data }
+    /// Whether the payload is a URI rather than image data.
+    #[must_use] pub fn is_uri(&self) -> bool { self.media_type == "-->" }
+}
+
+fn parse_cuesheet(data: &[u8]) -> Result<FlacCueSheet, FlacMetadataError> {
+    const HEADER: usize = 396;
+    if data.len() < HEADER { return Err(FlacMetadataError::InvalidCueSheet); }
+    let catalog = &data[..128];
+    let catalog_len = catalog.iter().position(|b| *b == 0).unwrap_or(128);
+    if catalog[catalog_len..].iter().any(|b| *b != 0) || !catalog[..catalog_len].iter().all(|b| (0x20..=0x7e).contains(b)) {
+        return Err(FlacMetadataError::InvalidCueSheet);
+    }
+    let lead_in = u64::from_be_bytes(data[128..136].try_into().expect("fixed field"));
+    if data[136] & 0x7f != 0 || data[137..395].iter().any(|b| *b != 0) { return Err(FlacMetadataError::InvalidCueSheet); }
+    let is_cd = data[136] & 0x80 != 0;
+    if is_cd && (lead_in < 88_200 || catalog_len != 13 || !catalog[..13].iter().all(u8::is_ascii_digit)) {
+        return Err(FlacMetadataError::InvalidCueSheet);
+    }
+    let count = usize::from(data[395]);
+    if count == 0 || (is_cd && count > 100) { return Err(FlacMetadataError::InvalidCueSheet); }
+    let mut cursor = HEADER;
+    let mut tracks = Vec::with_capacity(count);
+    let mut seen = [false; 256];
+    for n in 0..count {
+        let end = cursor.checked_add(36).ok_or(FlacMetadataError::InvalidCueSheet)?;
+        let raw = data.get(cursor..end).ok_or(FlacMetadataError::InvalidCueSheet)?;
+        let offset = u64::from_be_bytes(raw[..8].try_into().expect("track offset"));
+        let number = raw[8];
+        let isrc: [u8;12] = raw[9..21].try_into().expect("ISRC");
+        let flags = raw[21];
+        if number == 0 || seen[usize::from(number)] || flags & 0x3f != 0 || raw[22..35].iter().any(|b| *b != 0)
+            || (!isrc.iter().all(|b| *b == 0) && !isrc.iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())) {
+            return Err(FlacMetadataError::InvalidCueSheet);
+        }
+        seen[usize::from(number)] = true;
+        let indices_count = usize::from(raw[35]);
+        let lead_out = n + 1 == count;
+        if lead_out {
+            if indices_count != 0 || number != if is_cd { 170 } else { 255 } { return Err(FlacMetadataError::InvalidCueSheet); }
+        } else if indices_count == 0 || (is_cd && !(1..=99).contains(&number)) {
+            return Err(FlacMetadataError::InvalidCueSheet);
+        }
+        if is_cd && offset % 588 != 0 { return Err(FlacMetadataError::InvalidCueSheet); }
+        cursor = end;
+        let mut indices = Vec::with_capacity(indices_count);
+        let mut previous: Option<u8> = None;
+        for i in 0..indices_count {
+            let end = cursor.checked_add(12).ok_or(FlacMetadataError::InvalidCueSheet)?;
+            let item = data.get(cursor..end).ok_or(FlacMetadataError::InvalidCueSheet)?;
+            let index_offset = u64::from_be_bytes(item[..8].try_into().expect("index offset"));
+            let index_number = item[8];
+            if item[9..12].iter().any(|b| *b != 0) || (i == 0 && index_number > 1)
+                || (i > 0 && previous.map(|p| p.saturating_add(1)) != Some(index_number))
+                || (is_cd && index_offset % 588 != 0) { return Err(FlacMetadataError::InvalidCueSheet); }
+            previous = Some(index_number);
+            indices.push(FlacCueSheetIndex { offset: index_offset, number: index_number });
+            cursor = end;
+        }
+        tracks.push(FlacCueSheetTrack { offset, number, is_audio: flags & 0x80 == 0, pre_emphasis: flags & 0x40 != 0, isrc, indices });
+    }
+    if cursor != data.len() { return Err(FlacMetadataError::InvalidCueSheet); }
+    Ok(FlacCueSheet { media_catalog_number: String::from_utf8(catalog[..catalog_len].to_vec()).map_err(|_| FlacMetadataError::InvalidCueSheet)?, lead_in_samples: lead_in, is_cd, tracks })
+}
+fn parse_picture(data: &[u8]) -> Result<FlacPicture, FlacMetadataError> {
+    let mut p = 0usize;
+    let picture_type = read_be_u32(data, &mut p)?;
+    if picture_type > 20 { return Err(FlacMetadataError::InvalidPicture); }
+    let media_len = read_be_u32(data, &mut p)?;
+    let media = take_be(data, &mut p, media_len)?;
+    if media.is_empty() || !media.iter().all(|b| (0x20..=0x7e).contains(b)) { return Err(FlacMetadataError::InvalidPicture); }
+    let media_type = core::str::from_utf8(media).map_err(|_| FlacMetadataError::InvalidPicture)?.to_owned();
+    let desc_len = read_be_u32(data, &mut p)?;
+    let desc = core::str::from_utf8(take_be(data, &mut p, desc_len)?).map_err(|_| FlacMetadataError::InvalidPicture)?.to_owned();
+    let width = read_be_u32(data, &mut p)?;
+    let height = read_be_u32(data, &mut p)?;
+    let color_depth = read_be_u32(data, &mut p)?;
+    let colors = read_be_u32(data, &mut p)?;
+    let payload_len = read_be_u32(data, &mut p)?;
+    let payload = take_be(data, &mut p, payload_len)?.to_vec();
+    if p != data.len() { return Err(FlacMetadataError::InvalidPicture); }
+    Ok(FlacPicture { picture_type, media_type, description: desc, width, height, color_depth, colors, data: payload })
+}
+fn read_be_u32(data: &[u8], p: &mut usize) -> Result<u32, FlacMetadataError> {
+    Ok(u32::from_be_bytes(take_be(data, p, 4)?.try_into().expect("u32")))
+}
+fn take_be<'a>(data: &'a [u8], p: &mut usize, len: u32) -> Result<&'a [u8], FlacMetadataError> {
+    let len = usize::try_from(len).map_err(|_| FlacMetadataError::InvalidPicture)?;
+    let end = p.checked_add(len).ok_or(FlacMetadataError::InvalidPicture)?;
+    let out = data.get(*p..end).ok_or(FlacMetadataError::InvalidPicture)?;
+    *p = end; Ok(out)
 }
 
 fn parse_seek_table(data: &[u8]) -> Result<Vec<FlacSeekPoint>, FlacMetadataError> {
