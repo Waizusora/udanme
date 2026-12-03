@@ -1,8 +1,9 @@
 //! Whole-file FLAC decoding and STREAMINFO integrity verification.
 
 use crate::{
-    decode_frame_sequence, parse_metadata, FlacFrameSequenceError, FlacMd5Error,
-    FlacMd5Status, FlacMd5Verifier, FlacMetadata, FlacMetadataError, FlacDecodedFrame,
+    build_seek_index, decode_frame_sequence_with_offsets, locate_sample, parse_metadata,
+    FlacFrameSequenceError, FlacMd5Error, FlacMd5Status, FlacMd5Verifier,
+    FlacMetadata, FlacMetadataError, FlacDecodedFrame, FlacSeekIndexError, FlacSeekPosition,
 };
 
 /// A completely decoded FLAC file.
@@ -10,6 +11,8 @@ use crate::{
 pub struct FlacDecodedFile {
     metadata: FlacMetadata,
     frames: Vec<FlacDecodedFrame>,
+    frame_stream_offsets: Vec<u64>,
+    frame_sample_starts: Vec<u64>,
     md5_status: FlacMd5Status,
     samples_per_channel: u64,
 }
@@ -25,6 +28,18 @@ impl FlacDecodedFile {
     #[must_use]
     pub fn frames(&self) -> &[FlacDecodedFrame] {
         &self.frames
+    }
+
+    /// Returns the byte offset of a decoded frame from the first audio frame.
+    #[must_use]
+    pub fn frame_stream_offset(&self, frame_index: usize) -> Option<u64> {
+        self.frame_stream_offsets.get(frame_index).copied()
+    }
+
+    /// Locates a zero-based absolute per-channel sample in the decoded frames.
+    #[must_use]
+    pub fn seek_sample(&self, sample_number: u64) -> Option<FlacSeekPosition> {
+        locate_sample(&self.frames, &self.frame_stream_offsets, &self.frame_sample_starts, sample_number)
     }
 
     /// Returns the STREAMINFO MD5 verification result.
@@ -49,6 +64,8 @@ pub enum FlacFileDecodeError {
     Frames(FlacFrameSequenceError),
     /// The decoded PCM does not satisfy STREAMINFO integrity constraints.
     Md5(FlacMd5Error),
+    /// A SEEKTABLE entry does not identify its declared decoded frame.
+    Seek(FlacSeekIndexError),
 }
 
 impl core::fmt::Display for FlacFileDecodeError {
@@ -57,6 +74,7 @@ impl core::fmt::Display for FlacFileDecodeError {
             Self::Metadata(error) => write!(f, "FLAC file metadata: {error}"),
             Self::Frames(error) => write!(f, "FLAC file audio frames: {error}"),
             Self::Md5(error) => write!(f, "FLAC file PCM verification: {error}"),
+            Self::Seek(error) => write!(f, "FLAC file seek index: {error}"),
         }
     }
 }
@@ -83,8 +101,11 @@ pub fn decode_file(input: &[u8]) -> Result<FlacDecodedFile, FlacFileDecodeError>
     let (metadata, audio_offset) =
         parse_metadata(input).map_err(FlacFileDecodeError::Metadata)?;
     let stream_info = metadata.stream_info();
-    let frames = decode_frame_sequence(&input[audio_offset..], stream_info)
+    let indexed_frames = decode_frame_sequence_with_offsets(&input[audio_offset..], stream_info)
         .map_err(FlacFileDecodeError::Frames)?;
+    let (frame_stream_offsets, frame_sample_starts) =
+        build_seek_index(&metadata, &indexed_frames).map_err(FlacFileDecodeError::Seek)?;
+    let frames: Vec<FlacDecodedFrame> = indexed_frames.into_iter().map(|(_, frame)| frame).collect();
 
     let mut verifier = FlacMd5Verifier::new(stream_info);
     for frame in &frames {
@@ -93,7 +114,7 @@ pub fn decode_file(input: &[u8]) -> Result<FlacDecodedFile, FlacFileDecodeError>
     let samples_per_channel = verifier.samples_per_channel();
     let md5_status = verifier.finish().map_err(FlacFileDecodeError::Md5)?;
 
-    Ok(FlacDecodedFile { metadata, frames, md5_status, samples_per_channel })
+    Ok(FlacDecodedFile { metadata, frames, frame_stream_offsets, frame_sample_starts, md5_status, samples_per_channel })
 }
 
 #[cfg(test)]

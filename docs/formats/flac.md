@@ -76,6 +76,13 @@ This document describes the current scope of `udanme-flac`. It implements metada
     - Returns the metadata summary, decoded frames, sample count, and MD5 verification status.
     - Retains typed STREAMINFO, PADDING, APPLICATION, SEEKTABLE, VORBIS_COMMENT, CUESHEET, and PICTURE metadata in the returned metadata model.
 
+13. **SEEKTABLE validation and sample seeking**
+    - Retains verified byte offsets for every decoded frame, relative to the first audio frame.
+    - Validates each non-placeholder SEEKTABLE entry against the actual frame offset, cumulative sample number, and decoded block size.
+    - Exposes zero-based sample lookup as a frame index and an in-frame sample offset.
+    - Exposes verified frame byte offsets for callers implementing file-backed I/O.
+    - Placeholder seek points are ignored for lookup and do not create synthetic frame entries.
+
 ### CUESHEET and PICTURE details
 
 - CUESHEET validation enforces the mandatory lead-out track, unique nonzero track numbers, required index presence on regular tracks, reserved-zero fields, and CD-DA numbering, catalog, lead-in, and 588-sample alignment constraints.
