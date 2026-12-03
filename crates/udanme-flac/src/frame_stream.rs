@@ -120,6 +120,9 @@ impl FlacFrameStreamDecoder {
                 if candidate.offset() == 0 { continue; }
                 let Ok(frame) = decode_frame(&self.buffer[..candidate.offset()], self.stream_info)
                     else { continue; };
+                if frame.block_size() < u32::from(self.stream_info.min_block_size()) {
+                    return Err(FlacFrameSequenceError::NonFinalBlockTooSmall);
+                }
                 self.accept_frame(&frame)?;
                 output.push(frame);
                 self.buffer.drain(..candidate.offset());
