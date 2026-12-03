@@ -9,7 +9,8 @@ This document describes the current scope of `udanme-flac`. It implements metada
    - Requires STREAMINFO to be the first and only STREAMINFO block, with its mandated 34-byte payload.
    - Validates block sizes, sample rate, channel count, bit depth, and frame-size bounds.
    - Parses PADDING (zero-fill), APPLICATION (four-byte ID), SEEKTABLE (18-byte entries and ordering), and VORBIS_COMMENT (UTF-8 vendor/fields).
-   - Retains CUESHEET and PICTURE payloads opaquely; rejects reserved metadata types 7–126 and forbidden type 127.
+   - Parses CUESHEET catalog numbers, CD-DA lead-in, tracks, ISRCs, flags, reserved bytes, and ordered index points.
+   - Parses PICTURE type, printable media type, UTF-8 description, informational dimensions, and image/URI payload; rejects duplicate singleton icon types.
    - Enforces unique SEEKTABLE and VORBIS_COMMENT blocks while allowing multiple PADDING and APPLICATION blocks.
 
 2. **Frame headers**
@@ -75,6 +76,12 @@ This document describes the current scope of `udanme-flac`. It implements metada
     - Returns the metadata summary, decoded frames, sample count, and MD5 verification status.
     - Retains typed metadata blocks and opaque CUESHEET/PICTURE payloads in the returned metadata model.
 
+### CUESHEET and PICTURE details
+
+- CUESHEET validation enforces the mandatory lead-out track, unique nonzero track numbers, required index presence on regular tracks, reserved-zero fields, and CD-DA numbering, catalog, lead-in, and 588-sample alignment constraints.
+- PICTURE accepts the defined type values 0–20, printable ASCII media types or the URI marker (`-->`), UTF-8 descriptions, and exact length-delimited payloads. Width, height, color depth, and indexed-color count remain informational and are not used to decode image bytes.
+- Linked URI data is retained as bytes only. The library does not perform network or filesystem access.
+
 ## Sequential frame decoding
 
 - `decode_frame_sequence` decodes a complete contiguous frame region beginning at offset zero and ending at the final frame footer.
@@ -93,7 +100,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
 
 ## Not implemented
 
-- Typed CUESHEET and PICTURE parsing.
+- Image payload decoding and URI retrieval (PICTURE bytes are preserved without image decoding; URI payloads are never fetched).
 - Incremental whole-file decoding that emits completed file objects without retaining all decoded frames.
 - FLAC encoding and native file-system I/O/seeking.
 
