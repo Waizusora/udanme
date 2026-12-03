@@ -3,61 +3,105 @@
 /// The mandatory STREAMINFO data describing a FLAC stream.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FlacStreamInfo {
-    min_block_size: u16,
-    max_block_size: u16,
-    min_frame_size: u32,
-    max_frame_size: u32,
-    sample_rate: u32,
-    channels: u8,
-    bits_per_sample: u8,
-    total_samples: u64,
-    md5: [u8; 16],
+    min_block_size: u16, max_block_size: u16, min_frame_size: u32, max_frame_size: u32,
+    sample_rate: u32, channels: u8, bits_per_sample: u8, total_samples: u64, md5: [u8; 16],
 }
-
 impl FlacStreamInfo {
     /// Returns the minimum block size in samples per channel.
-    #[must_use]
-    pub const fn min_block_size(self) -> u16 { self.min_block_size }
+    #[must_use] pub const fn min_block_size(self) -> u16 { self.min_block_size }
     /// Returns the maximum block size in samples per channel.
-    #[must_use]
-    pub const fn max_block_size(self) -> u16 { self.max_block_size }
+    #[must_use] pub const fn max_block_size(self) -> u16 { self.max_block_size }
     /// Returns the minimum frame size in bytes, or zero when unknown.
-    #[must_use]
-    pub const fn min_frame_size(self) -> u32 { self.min_frame_size }
+    #[must_use] pub const fn min_frame_size(self) -> u32 { self.min_frame_size }
     /// Returns the maximum frame size in bytes, or zero when unknown.
-    #[must_use]
-    pub const fn max_frame_size(self) -> u32 { self.max_frame_size }
+    #[must_use] pub const fn max_frame_size(self) -> u32 { self.max_frame_size }
     /// Returns the sample rate in hertz.
-    #[must_use]
-    pub const fn sample_rate(self) -> u32 { self.sample_rate }
+    #[must_use] pub const fn sample_rate(self) -> u32 { self.sample_rate }
     /// Returns the number of channels.
-    #[must_use]
-    pub const fn channels(self) -> u8 { self.channels }
+    #[must_use] pub const fn channels(self) -> u8 { self.channels }
     /// Returns the number of bits per sample.
-    #[must_use]
-    pub const fn bits_per_sample(self) -> u8 { self.bits_per_sample }
+    #[must_use] pub const fn bits_per_sample(self) -> u8 { self.bits_per_sample }
     /// Returns the total number of samples per channel; zero means unknown.
-    #[must_use]
-    pub const fn total_samples(self) -> u64 { self.total_samples }
+    #[must_use] pub const fn total_samples(self) -> u64 { self.total_samples }
     /// Returns the MD5 signature of the decoded audio samples.
-    #[must_use]
-    pub const fn md5(self) -> [u8; 16] { self.md5 }
+    #[must_use] pub const fn md5(self) -> [u8; 16] { self.md5 }
 }
 
-/// Parsed FLAC metadata summary.
+/// A seek point from a FLAC SEEKTABLE block.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FlacSeekPoint { sample_number: u64, stream_offset: u64, frame_samples: u16 }
+impl FlacSeekPoint {
+    /// Returns the target sample number; u64::MAX denotes a placeholder.
+    #[must_use] pub const fn sample_number(self) -> u64 { self.sample_number }
+    /// Returns the byte offset from the first byte of the first frame.
+    #[must_use] pub const fn stream_offset(self) -> u64 { self.stream_offset }
+    /// Returns the sample count of the target frame.
+    #[must_use] pub const fn frame_samples(self) -> u16 { self.frame_samples }
+    /// Returns whether this is a placeholder seek point.
+    #[must_use] pub const fn is_placeholder(self) -> bool { self.sample_number == u64::MAX }
+}
+
+/// One parsed Vorbis comment field, split at its first equals sign.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FlacMetadata {
-    stream_info: FlacStreamInfo,
-    metadata_blocks: usize,
+pub struct FlacVorbisComment { name: String, value: String }
+impl FlacVorbisComment {
+    /// Returns the case-preserving field name.
+    #[must_use] pub fn name(&self) -> &str { &self.name }
+    /// Returns the field value.
+    #[must_use] pub fn value(&self) -> &str { &self.value }
 }
 
+/// Parsed FLAC metadata block payload.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FlacMetadataBlock {
+    /// STREAMINFO block (always first and unique).
+    StreamInfo(FlacStreamInfo),
+    /// Padding bytes; all bytes are required to be zero.
+    Padding { length: usize },
+    /// Application-specific payload with a four-byte identifier.
+    Application { id: [u8; 4], data: Vec<u8> },
+    /// Ordered seek points.
+    SeekTable(Vec<FlacSeekPoint>),
+    /// UTF-8 vendor string and comment fields.
+    VorbisComment { vendor: String, comments: Vec<FlacVorbisComment> },
+    /// Defined metadata types not decoded by this stage (CUESHEET and PICTURE).
+    Opaque { kind: u8, data: Vec<u8> },
+}
+impl FlacMetadataBlock {
+    /// Returns the numeric FLAC metadata block type.
+    #[must_use]
+    pub const fn kind(&self) -> u8 {
+        match self { Self::StreamInfo(_) => 0, Self::Padding { .. } => 1,
+            Self::Application { .. } => 2, Self::SeekTable(_) => 3,
+            Self::VorbisComment { .. } => 4, Self::Opaque { kind, .. } => *kind }
+    }
+}
+
+/// Parsed FLAC metadata.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FlacMetadata { stream_info: FlacStreamInfo, blocks: Vec<FlacMetadataBlock> }
 impl FlacMetadata {
     /// Returns the mandatory STREAMINFO block.
-    #[must_use]
-    pub const fn stream_info(&self) -> FlacStreamInfo { self.stream_info }
+    #[must_use] pub const fn stream_info(&self) -> FlacStreamInfo { self.stream_info }
     /// Returns the number of metadata blocks, including STREAMINFO.
+    #[must_use] pub fn metadata_blocks(&self) -> usize { self.blocks.len() }
+    /// Returns all parsed metadata blocks in file order.
+    #[must_use] pub fn blocks(&self) -> &[FlacMetadataBlock] { &self.blocks }
+    /// Returns the first Vorbis comment block, if present.
     #[must_use]
-    pub const fn metadata_blocks(&self) -> usize { self.metadata_blocks }
+    pub fn vorbis_comment(&self) -> Option<(&str, &[FlacVorbisComment])> {
+        self.blocks.iter().find_map(|block| match block {
+            FlacMetadataBlock::VorbisComment { vendor, comments } => Some((vendor.as_str(), comments.as_slice())),
+            _ => None,
+        })
+    }
+    /// Returns the seek table, if present.
+    #[must_use]
+    pub fn seek_table(&self) -> Option<&[FlacSeekPoint]> {
+        self.blocks.iter().find_map(|block| match block {
+            FlacMetadataBlock::SeekTable(points) => Some(points.as_slice()), _ => None,
+        })
+    }
 }
 
 /// Errors produced while parsing FLAC metadata.
@@ -73,80 +117,157 @@ pub enum FlacMetadataError {
     ReservedBlockType,
     /// STREAMINFO contains values outside the format constraints.
     InvalidStreamInfo,
+    /// A PADDING block contains a non-zero byte.
+    InvalidPadding,
+    /// An APPLICATION block is shorter than its four-byte identifier.
+    InvalidApplication,
+    /// A SEEKTABLE has invalid length, ordering, or duplicate sample points.
+    InvalidSeekTable,
+    /// More than one SEEKTABLE block was present.
+    DuplicateSeekTable,
+    /// A VORBIS_COMMENT block has invalid structure, text, or field syntax.
+    InvalidVorbisComment,
+    /// More than one VORBIS_COMMENT block was present.
+    DuplicateVorbisComment,
 }
-
 impl core::fmt::Display for FlacMetadataError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
-            Self::InvalidMarker => "invalid FLAC marker",
-            Self::TruncatedMetadata => "truncated FLAC metadata",
-            Self::InvalidStreamInfoBlock => "invalid STREAMINFO block",
-            Self::ReservedBlockType => "reserved metadata block type",
-            Self::InvalidStreamInfo => "invalid STREAMINFO values",
+            Self::InvalidMarker => "invalid FLAC marker", Self::TruncatedMetadata => "truncated FLAC metadata",
+            Self::InvalidStreamInfoBlock => "invalid STREAMINFO block", Self::ReservedBlockType => "reserved metadata block type",
+            Self::InvalidStreamInfo => "invalid STREAMINFO values", Self::InvalidPadding => "PADDING block contains non-zero data",
+            Self::InvalidApplication => "invalid APPLICATION block", Self::InvalidSeekTable => "invalid SEEKTABLE block",
+            Self::DuplicateSeekTable => "duplicate SEEKTABLE block", Self::InvalidVorbisComment => "invalid VORBIS_COMMENT block",
+            Self::DuplicateVorbisComment => "duplicate VORBIS_COMMENT block",
         })
     }
 }
-
 impl std::error::Error for FlacMetadataError {}
 
-/// Parses the FLAC marker and metadata blocks.
+/// Parses the FLAC marker and all metadata blocks.
 ///
-/// STREAMINFO must be the first and only STREAMINFO block. Other defined
-/// metadata blocks are skipped without interpreting their payloads. The
-/// returned offset points to the first byte following the metadata section.
+/// STREAMINFO must be the first and only STREAMINFO block. PADDING,
+/// APPLICATION, SEEKTABLE, and VORBIS_COMMENT are parsed and validated.
+/// CUESHEET and PICTURE payloads are retained opaquely. Metadata types
+/// 7 through 126 are reserved and rejected.
 ///
 /// # Errors
-/// Returns an error for malformed markers, truncated blocks, reserved block
-/// types, or invalid STREAMINFO data.
+/// Returns an error for malformed markers, truncated blocks, invalid known
+/// metadata payloads, reserved block types, or invalid STREAMINFO data.
 pub fn parse_metadata(input: &[u8]) -> Result<(FlacMetadata, usize), FlacMetadataError> {
-    if input.get(..4) != Some(b"fLaC") {
-        return Err(FlacMetadataError::InvalidMarker);
-    }
-
+    if input.get(..4) != Some(b"fLaC") { return Err(FlacMetadataError::InvalidMarker); }
     let mut offset = 4usize;
-    let mut count = 0usize;
     let mut last = false;
     let mut stream_info = None;
-
+    let mut blocks = Vec::new();
+    let mut seen_seek_table = false;
+    let mut seen_vorbis_comment = false;
     while !last {
         let header_end = offset.checked_add(4).ok_or(FlacMetadataError::TruncatedMetadata)?;
         let header = input.get(offset..header_end).ok_or(FlacMetadataError::TruncatedMetadata)?;
         last = header[0] & 0x80 != 0;
         let kind = header[0] & 0x7f;
-        if kind == 127 {
-            return Err(FlacMetadataError::ReservedBlockType);
-        }
-
-        let length = (usize::from(header[1]) << 16)
-            | (usize::from(header[2]) << 8)
-            | usize::from(header[3]);
-        let payload_start = header_end;
-        let payload_end = payload_start.checked_add(length)
-            .ok_or(FlacMetadataError::TruncatedMetadata)?;
-        let payload = input.get(payload_start..payload_end)
-            .ok_or(FlacMetadataError::TruncatedMetadata)?;
-
-        if count == 0 && kind != 0 {
-            return Err(FlacMetadataError::InvalidStreamInfoBlock);
-        }
-        if kind == 0 {
-            if count != 0 || length != 34 {
-                return Err(FlacMetadataError::InvalidStreamInfoBlock);
+        if kind >= 7 { return Err(FlacMetadataError::ReservedBlockType); }
+        let length = (usize::from(header[1]) << 16) | (usize::from(header[2]) << 8) | usize::from(header[3]);
+        let payload_end = header_end.checked_add(length).ok_or(FlacMetadataError::TruncatedMetadata)?;
+        let payload = input.get(header_end..payload_end).ok_or(FlacMetadataError::TruncatedMetadata)?;
+        if blocks.is_empty() && kind != 0 { return Err(FlacMetadataError::InvalidStreamInfoBlock); }
+        let block = match kind {
+            0 => {
+                if !blocks.is_empty() || length != 34 { return Err(FlacMetadataError::InvalidStreamInfoBlock); }
+                let info = parse_stream_info(payload)?;
+                stream_info = Some(info);
+                FlacMetadataBlock::StreamInfo(info)
             }
-            stream_info = Some(parse_stream_info(payload)?);
-        }
-
-        count += 1;
+            1 => {
+                if payload.iter().any(|byte| *byte != 0) { return Err(FlacMetadataError::InvalidPadding); }
+                FlacMetadataBlock::Padding { length }
+            }
+            2 => {
+                if payload.len() < 4 { return Err(FlacMetadataError::InvalidApplication); }
+                FlacMetadataBlock::Application {
+                    id: payload[..4].try_into().expect("checked application identifier length"),
+                    data: payload[4..].to_vec(),
+                }
+            }
+            3 => {
+                if seen_seek_table { return Err(FlacMetadataError::DuplicateSeekTable); }
+                seen_seek_table = true;
+                FlacMetadataBlock::SeekTable(parse_seek_table(payload)?)
+            }
+            4 => {
+                if seen_vorbis_comment { return Err(FlacMetadataError::DuplicateVorbisComment); }
+                seen_vorbis_comment = true;
+                let (vendor, comments) = parse_vorbis_comment(payload)?;
+                FlacMetadataBlock::VorbisComment { vendor, comments }
+            }
+            5 | 6 => FlacMetadataBlock::Opaque { kind, data: payload.to_vec() },
+            _ => return Err(FlacMetadataError::ReservedBlockType),
+        };
+        blocks.push(block);
         offset = payload_end;
     }
+    Ok((FlacMetadata {
+        stream_info: stream_info.ok_or(FlacMetadataError::InvalidStreamInfoBlock)?,
+        blocks,
+    }, offset))
+}
 
-    Ok((
-        FlacMetadata {
-            stream_info: stream_info.ok_or(FlacMetadataError::InvalidStreamInfoBlock)?,
-            metadata_blocks: count,
-        },
-        offset,
-    ))
+fn parse_seek_table(data: &[u8]) -> Result<Vec<FlacSeekPoint>, FlacMetadataError> {
+    if data.len() % 18 != 0 { return Err(FlacMetadataError::InvalidSeekTable); }
+    let mut points = Vec::with_capacity(data.len() / 18);
+    let mut previous_sample = None;
+    let mut placeholders_started = false;
+    for entry in data.chunks_exact(18) {
+        let sample_number = u64::from_be_bytes(entry[..8].try_into().expect("fixed seek point"));
+        let stream_offset = u64::from_be_bytes(entry[8..16].try_into().expect("fixed seek point"));
+        let frame_samples = u16::from_be_bytes([entry[16], entry[17]]);
+        if sample_number == u64::MAX { placeholders_started = true; }
+        else {
+            if placeholders_started || previous_sample.is_some_and(|prev| sample_number <= prev) {
+                return Err(FlacMetadataError::InvalidSeekTable);
+            }
+            previous_sample = Some(sample_number);
+        }
+        points.push(FlacSeekPoint { sample_number, stream_offset, frame_samples });
+    }
+    Ok(points)
+}
+
+fn parse_vorbis_comment(data: &[u8]) -> Result<(String, Vec<FlacVorbisComment>), FlacMetadataError> {
+    let mut cursor = 0usize;
+    let vendor_length = read_le_u32(data, &mut cursor)?;
+    let vendor_bytes = take(data, &mut cursor, vendor_length)?;
+    let vendor = core::str::from_utf8(vendor_bytes).map_err(|_| FlacMetadataError::InvalidVorbisComment)?.to_owned();
+    let comment_count = read_le_u32(data, &mut cursor)?;
+    let remaining = data.len().saturating_sub(cursor);
+    if u64::from(comment_count) > (remaining / 4) as u64 {
+        return Err(FlacMetadataError::InvalidVorbisComment);
+    }
+    let mut comments = Vec::with_capacity(comment_count as usize);
+    for _ in 0..comment_count {
+        let field_length = read_le_u32(data, &mut cursor)?;
+        let field_bytes = take(data, &mut cursor, field_length)?;
+        let field = core::str::from_utf8(field_bytes).map_err(|_| FlacMetadataError::InvalidVorbisComment)?;
+        let (name, value) = field.split_once('=').ok_or(FlacMetadataError::InvalidVorbisComment)?;
+        if name.is_empty() || !name.bytes().all(|b| (0x20..=0x7e).contains(&b) && b != b'=') {
+            return Err(FlacMetadataError::InvalidVorbisComment);
+        }
+        comments.push(FlacVorbisComment { name: name.to_owned(), value: value.to_owned() });
+    }
+    if cursor != data.len() { return Err(FlacMetadataError::InvalidVorbisComment); }
+    Ok((vendor, comments))
+}
+fn read_le_u32(data: &[u8], cursor: &mut usize) -> Result<u32, FlacMetadataError> {
+    let bytes = take(data, cursor, 4)?;
+    Ok(u32::from_le_bytes(bytes.try_into().expect("four-byte integer")))
+}
+fn take<'a>(data: &'a [u8], cursor: &mut usize, length: u32) -> Result<&'a [u8], FlacMetadataError> {
+    let length = usize::try_from(length).map_err(|_| FlacMetadataError::InvalidVorbisComment)?;
+    let end = cursor.checked_add(length).ok_or(FlacMetadataError::InvalidVorbisComment)?;
+    let result = data.get(*cursor..end).ok_or(FlacMetadataError::InvalidVorbisComment)?;
+    *cursor = end;
+    Ok(result)
 }
 
 fn parse_stream_info(data: &[u8]) -> Result<FlacStreamInfo, FlacMetadataError> {
