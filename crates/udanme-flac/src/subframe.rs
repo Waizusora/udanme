@@ -526,7 +526,7 @@ mod fixed_predictor_tests {
     }
     #[test]
     fn reconstructs_all_fixed_orders() {
-        let expected: [&[i64]; 5] = [&[1], &[1,2], &[1,2,4], &[1,2,3,7], &[1,2,3,4,11]];
+        let expected: [&[i64]; 5] = [&[1], &[1,2], &[1,2,4], &[1,2,3,5], &[1,2,3,4,6]];
         for order in 0..=4 {
             let mut b = Vec::new();
             for v in [1u64,2,3,4].iter().take(order as usize) { push(*v,8,&mut b); }
