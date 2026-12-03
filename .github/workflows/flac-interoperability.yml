@@ -61,10 +61,7 @@ jobs:
             fi
           done < crates/udanme-flac/tests/data/flac-testbench-manifest.tsv
 
-          mkdir -p "${root}/upstream"
-          curl --fail --location --silent --show-error --retry 3 \
-            "${base}/LICENSE.txt" --output "${root}/upstream/LICENSE.txt"
-          test "$(git hash-object "${root}/upstream/LICENSE.txt")" = "0e259d42c996742e9e3cba14c677129b2c1b6311"
+          test "$(git hash-object crates/udanme-flac/tests/data/FLAC-TESTBENCH-LICENSE.txt)" = "0e259d42c996742e9e3cba14c677129b2c1b6311"
 
       - name: Run differential and malformed corpus tests
         env:
