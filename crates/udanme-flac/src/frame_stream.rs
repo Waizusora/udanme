@@ -91,6 +91,13 @@ impl FlacFrameStreamDecoder {
         }
         let frame = decode_frame(&self.buffer, self.stream_info)
             .map_err(FlacFrameSequenceError::Frame)?;
+        if let Some(previous) = self.previous {
+            if frame.header().blocking_strategy() == crate::FlacBlockingStrategy::Fixed
+                && frame.block_size() > previous.block_size()
+            {
+                return Err(FlacFrameSequenceError::FixedBlockSizeChanged);
+            }
+        }
         self.accept_frame(&frame)?;
         if self.stream_info.total_samples() != 0
             && self.decoded_samples != self.stream_info.total_samples()
