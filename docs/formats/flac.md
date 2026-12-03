@@ -74,6 +74,14 @@ This document describes the current scope of `udanme-flac`. It implements metada
 - Fixed-block streams may use a shorter final frame; a fixed-block size change before the final frame is rejected.
 - This is whole-region decoding, not incremental streaming, metadata parsing, or tag-tolerant file I/O.
 
+## Incremental frame decoding
+
+- `FlacFrameStreamDecoder` accepts arbitrary input chunks and retains incomplete frame data in a caller-bounded buffer.
+- Emits a frame only after the next candidate boundary is confirmed by full frame decoding and CRC-16; the final pending frame is returned by `finish()`.
+- Processes large chunks in bounded pieces and reports `BufferLimitExceeded` if the configured buffer cannot hold enough data to establish a boundary.
+- `finish()` validates the final frame and non-zero STREAMINFO `total_samples`; calls after finishing are rejected.
+- The API starts at the first frame and handles frame bytes only. Metadata parsing, tags, seeking, asynchronous I/O, and transport backpressure remain caller responsibilities.
+
 ## Not implemented
 
 - Incremental/continuous FLAC stream decoding with bounded buffering.

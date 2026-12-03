@@ -22,6 +22,12 @@ pub enum FlacFrameSequenceError {
     FixedBlockSizeChanged,
     /// The decoded sample count differs from non-zero STREAMINFO total_samples.
     TotalSamplesMismatch,
+    /// The configured pending-input buffer limit is zero.
+    InvalidBufferLimit,
+    /// The pending-input buffer is full before a frame boundary is confirmed.
+    BufferLimitExceeded,
+    /// Input or finish was called after the decoder was finished.
+    AlreadyFinished,
 }
 
 impl core::fmt::Display for FlacFrameSequenceError {
@@ -34,6 +40,9 @@ impl core::fmt::Display for FlacFrameSequenceError {
             Self::DiscontinuousNumbering => f.write_str("FLAC frame or sample numbering is discontinuous"),
             Self::FixedBlockSizeChanged => f.write_str("fixed-block FLAC frame size changed before end of stream"),
             Self::TotalSamplesMismatch => f.write_str("decoded sample count differs from STREAMINFO"),
+            Self::InvalidBufferLimit => f.write_str("FLAC stream buffer limit must be non-zero"),
+            Self::BufferLimitExceeded => f.write_str("FLAC stream pending-input buffer limit exceeded"),
+            Self::AlreadyFinished => f.write_str("FLAC stream decoder is already finished"),
         }
     }
 }
@@ -88,7 +97,7 @@ pub fn decode_frame_sequence(
             continue;
         };
 
-        validate_successor(previous, frame.header().blocking_strategy(), frame.header().coded_number(),
+        validate_frame_successor(previous, frame.header().blocking_strategy(), frame.header().coded_number(),
             frame.header().block_size())?;
         decoded_samples = decoded_samples.checked_add(u64::try_from(frame.block_size())
             .map_err(|_| FlacFrameSequenceError::TotalSamplesMismatch)?)
@@ -114,7 +123,7 @@ pub fn decode_frame_sequence(
     Ok(frames)
 }
 
-fn validate_successor(
+pub(super) fn validate_frame_successor(
     previous: Option<crate::FlacFrameHeader>,
     strategy: FlacBlockingStrategy,
     number: u64,

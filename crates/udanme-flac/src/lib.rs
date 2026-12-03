@@ -4,6 +4,7 @@ mod frame_crc;
 mod frame_decode;
 mod frame_scan;
 mod frame_sequence;
+mod frame_stream;
 mod metadata;
 mod residual;
 mod subframe;
@@ -12,6 +13,7 @@ pub use frame_crc::{FlacFrameCrcError, verify_frame_crc16};
 pub use frame_decode::{FlacDecodedFrame, FlacFrameDecodeError, decode_frame};
 pub use frame_scan::{FlacFrameHeaderCandidate, scan_frame_header_candidates};
 pub use frame_sequence::{FlacFrameSequenceError, decode_frame_sequence};
+pub use frame_stream::FlacFrameStreamDecoder;
 pub use frame::{
     FlacBlockingStrategy, FlacChannelAssignment, FlacFrameHeader, FlacFrameHeaderError,
     parse_frame_header,
