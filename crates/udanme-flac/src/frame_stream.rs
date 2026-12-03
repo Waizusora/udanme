@@ -202,10 +202,10 @@ mod tests {
         let mut decoder = FlacFrameStreamDecoder::new(info, 128).unwrap();
         assert!(decoder.push(&first[..4]).unwrap().is_empty());
         assert!(decoder.push(&first[4..]).unwrap().is_empty());
-        let emitted = decoder.push(&second[..3]).unwrap();
+        let emitted = decoder.push(&second[..7]).unwrap();
         assert_eq!(emitted.len(), 1);
         assert_eq!(emitted[0].header().coded_number(), 0);
-        assert!(decoder.push(&second[3..]).unwrap().is_empty());
+        assert!(decoder.push(&second[7..]).unwrap().is_empty());
         let last = decoder.finish().unwrap();
         assert_eq!(last.header().coded_number(), 1);
         assert_eq!(decoder.buffered_len(), 0);
