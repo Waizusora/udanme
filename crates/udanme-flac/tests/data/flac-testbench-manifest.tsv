@@ -1,0 +1,22 @@
+# class<TAB>path<TAB>git-blob-sha1<TAB>coverage
+valid	subset/16 - partition order 8 containing escaped partitions.flac	c54576b6d2e03405a9a7e7b1b8d6907d56e22f3f	Rice partition order 8 with escape partitions
+valid	subset/17 - all fixed orders.flac	398b026fd253735fe2a01d544ba17403687c921a	Fixed predictors orders 0 through 4
+valid	subset/22 - 12 bit per sample.flac	137aae0856f7d70a7efb07dba3af2891542e0ad9	Non-byte-aligned 12-bit PCM
+valid	subset/24 - variable blocksize file created with flake revision 264.flac	ea64d9a93990e017e0e360acb58986c1e962b1a1	Variable-blocksize stream
+valid	subset/38 - 3 channels (3.0).flac	bf75b7ea5ef0546206593345fda604973458f48a	Three independent PCM channels
+valid	subset/41 - 6 channels (5.1).flac	dfbd28dc69efe0be9160c7f0f03a66f209c99093	Six-channel independent PCM
+valid	subset/60 - mono audio.flac	9ca8a6721a5e9192ec74d97c61d7c57ce80379f0	Mono stream
+valid	subset/61 - predictor overflow check, 16-bit.flac	47884ed395612edec08cd461b3bb19ce50deef75	Adversarial predictor magnitudes
+valid	subset/64 - rice partitions with escape code zero.flac	9aa0961749bd02a6d1d41168537b077f79a16030	Rice escape code with zero raw width
+valid	uncommon/09 - Rice partition order 15.flac	06c30c60205fd421e46cc913b3c73e8b72efa405	Maximum Rice partition order
+invalid	faulty/01 - wrong max blocksize.flac	93846999e576f00616a4801f2935ca53166a3f7d	STREAMINFO maximum block size mismatch
+invalid	faulty/02 - wrong maximum framesize.flac	5b006c6fad693f3940c923e1f13f51b8f5c64b4a	STREAMINFO maximum frame size mismatch
+invalid	faulty/03 - wrong bit depth.flac	564b7923361d41ebbd881bd7ad22a80708108913	STREAMINFO bit depth mismatch
+invalid	faulty/04 - wrong number of channels.flac	66ba03d9f83deacd1a0672d046dd69690c64ac11	STREAMINFO channel count mismatch
+invalid	faulty/05 - wrong total number of samples.flac	974f6d9c10703f729d06c8c9482dce77cdf93536	STREAMINFO total sample count mismatch
+invalid	faulty/06 - missing streaminfo metadata block.flac	f681fd80383724f662e7882b58e14c5e5fed2b63	Missing mandatory STREAMINFO
+invalid	faulty/07 - other metadata blocks preceding streaminfo metadata block.flac	10d55c9d18728e6c883289f668ddc5d16c153f35	STREAMINFO is not the first metadata block
+invalid	faulty/08 - blocksize 65536.flac	93afea02903c24d05c634842d231475ab8081fc3	Frame block size exceeds FLAC maximum
+invalid	faulty/09 - blocksize 1.flac	f165d12451683e9b6427f474d1016c3f2832b9ce	Illegal non-final one-sample block
+invalid	faulty/10 - invalid vorbis comment metadata block.flac	e13aaf5b449f4be4ea517239af4ee9cb56f493b5	Malformed Vorbis comment
+invalid	faulty/11 - incorrect metadata block length.flac	04989f49bba9b7d5f53df40ee228f14a6eef7a86	Metadata block length inconsistency

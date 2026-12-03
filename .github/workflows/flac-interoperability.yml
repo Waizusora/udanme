@@ -1,0 +1,74 @@
+name: FLAC external interoperability
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flac-interoperability-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  external-corpus:
+    name: CC0 corpus differential tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Udanme
+        uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install reference FLAC decoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y flac
+          flac --version
+
+      - name: Download and verify pinned CC0 corpus
+        env:
+          CORPUS_REVISION: aa7b0c6cf32994c106ae517a08134c28a96ff5b2
+        run: |
+          set -euo pipefail
+          root="${RUNNER_TEMP}/flac-testbench"
+          mkdir -p "${root}"
+          base="https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/${CORPUS_REVISION}"
+
+          while IFS=$'\t' read -r class relative expected_sha coverage; do
+            [[ -z "${class}" || "${class}" == \\#* ]] && continue
+            destination="${root}/${relative}"
+            mkdir -p "$(dirname "${destination}")"
+            curl --fail --location --silent --show-error --retry 3 \
+              "${base}/${relative// /%20}" --output "${destination}"
+            actual_sha="$(git hash-object "${destination}")"
+            if [[ "${actual_sha}" != "${expected_sha}" ]]; then
+              echo "Git blob hash mismatch for ${relative}: ${actual_sha}" >&2
+              exit 1
+            fi
+          done < crates/udanme-flac/tests/data/flac-testbench-manifest.tsv
+
+          mkdir -p "${root}/upstream"
+          curl --fail --location --silent --show-error --retry 3 \
+            "${base}/LICENSE.txt" --output "${root}/upstream/LICENSE.txt"
+          curl --fail --location --silent --show-error --retry 3 \
+            "${base}/README.txt" --output "${root}/upstream/README.txt"
+          test "$(git hash-object "${root}/upstream/LICENSE.txt")" = "0e259d42c996742e9e3cba14c677129b2c1b6311"
+          test "$(git hash-object "${root}/upstream/README.txt")" = "7fc6c9996b78a08b1e7c39d9652ae51d032075c6"
+
+      - name: Run differential and malformed corpus tests
+        env:
+          UDANME_FLAC_CORPUS_DIR: ${{ runner.temp }}/flac-testbench
+        run: cargo test -p udanme-flac --test external_corpus -- --ignored --nocapture
+
+      - name: Preserve corpus on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: flac-testbench-diagnostics
+          path: ${{ runner.temp }}/flac-testbench
+          if-no-files-found: ignore
+          retention-days: 7

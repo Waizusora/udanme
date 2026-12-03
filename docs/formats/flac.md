@@ -91,6 +91,16 @@ This document describes the current scope of `udanme-flac`. It implements metada
 - The [upstream FLAC decoder testbench](https://github.com/ietf-wg-cellar/flac-test-files) is an additional interoperability corpus. Its [README](https://github.com/ietf-wg-cellar/flac-test-files/blob/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/README.txt) identifies the collection as CC0 and describes baseline subset, uncommon-valid, and malformed-file groups. Large corpus files are not vendored in this stage; importing selected files requires per-vector scope and expected-result review.
 - These three RFC vectors provide an independently specified conformance baseline, not broad interoperability certification. Additional vectors for variable-block streams, other channel assignments, higher bit depths, multichannel layouts, and metadata extremes remain follow-up work.
 
+## External reference corpus and differential testing
+
+- The opt-in integration suite is driven by `tests/data/flac-testbench-manifest.tsv`, pinned to `ietf-wg-cellar/flac-test-files` revision `aa7b0c6cf32994c106ae517a08134c28a96ff5b2`.
+- The selected CC0 valid corpus covers fixed predictor orders, Rice escape partitions, non-byte-aligned 12-bit samples, variable block sizes, mono, three- and six-channel streams, predictor overflow vectors, and maximum Rice partition order.
+- For each valid file, `decode_file` output is serialized as signed little-endian interleaved PCM and compared byte-for-byte with the reference `flac` command-line decoder. This checks sample values and channel ordering independently of Udanme's STREAMINFO MD5 implementation.
+- All eleven published `faulty/` vectors are required to be rejected. Their manifest entries record the specific malformed condition.
+- The corpus is downloaded only in the dedicated GitHub Actions workflow. Each file is pinned to the upstream commit and checked against its Git blob SHA-1 before use; the upstream CC0 license and README are also verified and retained with failure artifacts.
+- Run locally after downloading the manifest files and installing the reference `flac` CLI: `UDANME_FLAC_CORPUS_DIR=/path/to/corpus cargo test -p udanme-flac --test external_corpus -- --ignored --nocapture`.
+- The external corpus is not vendored in the runtime crate and the reference decoder is not a runtime dependency. Corpus coverage is representative, not exhaustive certification of every FLAC stream or decoder implementation.
+
 ## Adversarial testing and fuzzing
 
 - Deterministic regression tests exercise malformed metadata headers, maximum 24-bit declared payload lengths, truncated headers, and generated arbitrary metadata bytes. The parser must return an error rather than panic or read beyond the supplied slice.
