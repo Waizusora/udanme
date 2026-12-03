@@ -751,12 +751,12 @@ mod lpc_predictor_tests {
 
     #[test]
     fn reconstructs_order_one_with_positive_and_negative_quantization_shift() {
-        // Warm-up 10, precision=2, shift=0, coefficient=2, residual=0 => 20.
+        // Warm-up 10, precision=3, shift=0, coefficient=2, residual=0 => 20.
         let mut bits = Vec::new();
         push(10, 8, &mut bits);
-        push(1, 4, &mut bits);
+        push(2, 4, &mut bits);
         push(0, 5, &mut bits);
-        push(2, 2, &mut bits);
+        push(2, 3, &mut bits);
         zero_residual_header_and_value(&mut bits);
         assert_eq!(
             decode_lpc_subframe(&pack(&bits), 0, header(1, 8), 2).unwrap().samples(),
@@ -766,9 +766,9 @@ mod lpc_predictor_tests {
         // Shift -1: coefficient 2 * sample 3, then left shift once => 12.
         let mut bits = Vec::new();
         push(3, 8, &mut bits);
-        push(1, 4, &mut bits);
+        push(2, 4, &mut bits);
         push(0b1_1111, 5, &mut bits);
-        push(2, 2, &mut bits);
+        push(2, 3, &mut bits);
         zero_residual_header_and_value(&mut bits);
         assert_eq!(
             decode_lpc_subframe(&pack(&bits), 0, header(1, 8), 2).unwrap().samples(),
@@ -782,10 +782,10 @@ mod lpc_predictor_tests {
         let mut bits = vec![true]; // ignored prefix bit; payload begins at offset 1
         push(2, 8, &mut bits);
         push(3, 8, &mut bits);
-        push(0, 4, &mut bits); // precision 1
+        push(1, 4, &mut bits); // precision 2
         push(0, 5, &mut bits); // shift 0
-        push(1, 1, &mut bits);
-        push(1, 1, &mut bits);
+        push(1, 2, &mut bits);
+        push(1, 2, &mut bits);
         zero_residual_header_and_value(&mut bits);
         assert_eq!(
             decode_lpc_subframe(&pack(&bits), 1, header(2, 8), 3).unwrap().samples(),
@@ -810,9 +810,9 @@ mod lpc_predictor_tests {
         // 127 * 2 + residual 0 is outside signed 8-bit sample range.
         let mut overflow = Vec::new();
         push(127, 8, &mut overflow);
-        push(0, 4, &mut overflow);
+        push(2, 4, &mut overflow);
         push(0, 5, &mut overflow);
-        push(2, 2, &mut overflow);
+        push(2, 3, &mut overflow);
         zero_residual_header_and_value(&mut overflow);
         assert_eq!(
             decode_lpc_subframe(&pack(&overflow), 0, header(1, 8), 2).err(),
