@@ -680,4 +680,35 @@ mod tests {
         bytes.extend_from_slice(&[0x81, 0, 0, 0]);
         assert_eq!(parse_metadata(&bytes).err(), Some(FlacMetadataError::InvalidStreamInfoBlock));
     }
+
+    #[test]
+    fn rejects_adversarial_declared_lengths_without_overread() {
+        let mut bytes = file(&[]);
+        bytes[4] = 0x80;
+        bytes.extend_from_slice(&[0x86, 0xff, 0xff, 0xff, 0]);
+        assert_eq!(parse_metadata(&bytes).err(), Some(FlacMetadataError::TruncatedMetadata));
+
+        let mut truncated_header = file(&[]);
+        truncated_header[4] = 0;
+        truncated_header.extend_from_slice(&[0x80, 0, 0]);
+        assert_eq!(parse_metadata(&truncated_header).err(), Some(FlacMetadataError::TruncatedMetadata));
+    }
+
+    #[test]
+    fn arbitrary_metadata_bytes_never_panic() {
+        let mut state = 0x9e37_79b9_u32;
+        for length in 0..512usize {
+            let mut input = Vec::with_capacity(length + 4);
+            input.extend_from_slice(b"fLaC");
+            for _ in 0..length {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                input.push(state as u8);
+            }
+            let result = std::panic::catch_unwind(|| parse_metadata(&input));
+            assert!(result.is_ok(), "parser panicked for deterministic adversarial input of length {length}");
+        }
+    }
+
 }
