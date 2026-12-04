@@ -517,4 +517,62 @@ mod tests {
             Some(FlacFileStreamError::AlreadyFinished)
         );
     }
+
+    #[test]
+    fn decoding_is_invariant_at_every_single_split_boundary() {
+        let digest: [u8; 16] = Md5::digest([0u8; 64]).into();
+        let metadata = stream_info_with_samples(digest, 32);
+        let mut input = metadata.clone();
+        input.extend_from_slice(&zero_frame_number(0));
+        input.extend_from_slice(&zero_frame_number(1));
+
+        let expected_frames = {
+            let mut frames = Vec::new();
+            let mut decoder = FlacFileStreamDecoder::new(1024, 128).unwrap();
+            frames.extend(decoder.push(&input).unwrap());
+            frames.push(decoder.finish().unwrap().final_frame().clone());
+            frames
+        };
+
+        for split in 0..=input.len() {
+            let mut decoder = FlacFileStreamDecoder::new(1024, 128).unwrap();
+            let mut actual_frames = decoder.push(&input[..split]).unwrap();
+            assert!(
+                decoder.metadata_buffered_len() <= metadata.len(),
+                "metadata buffer exceeded the complete metadata size at split {split}"
+            );
+            actual_frames.extend(decoder.push(&input[split..]).unwrap());
+            assert!(
+                decoder.metadata_buffered_len() <= metadata.len(),
+                "metadata buffer exceeded the complete metadata size after split {split}"
+            );
+            let finished = decoder.finish().unwrap();
+            actual_frames.push(finished.final_frame().clone());
+
+            assert_eq!(actual_frames, expected_frames, "frame output differs at split {split}");
+            assert_eq!(finished.metadata().stream_info().total_samples(), 32);
+            assert_eq!(finished.samples_per_channel(), 32);
+            assert_eq!(finished.md5_status(), FlacMd5Status::Verified);
+        }
+    }
+
+    #[test]
+    fn metadata_limit_accepts_exact_size_and_rejects_one_byte_less() {
+        let metadata = stream_info([0; 16]);
+
+        let mut exact = FlacFileStreamDecoder::new(metadata.len(), 128).unwrap();
+        exact.push(&metadata).unwrap();
+        assert!(exact.metadata().is_some());
+        assert_eq!(exact.metadata_buffered_len(), 0);
+
+        let mut undersized = FlacFileStreamDecoder::new(metadata.len() - 1, 128).unwrap();
+        assert_eq!(
+            undersized.push(&metadata).err(),
+            Some(FlacFileStreamError::MetadataBufferLimitExceeded)
+        );
+        assert_eq!(
+            undersized.push(&metadata).err(),
+            Some(FlacFileStreamError::AlreadyFinished)
+        );
+    }
 }
