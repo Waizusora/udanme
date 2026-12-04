@@ -68,7 +68,10 @@ impl FlacFrameStreamDecoder {
         }
         self.buffer.extend_from_slice(input);
         let mut output = Vec::new();
-        self.process_ready(&mut output)?;
+        if let Err(error) = self.process_ready(&mut output) {
+            self.finished = true;
+            return Err(error);
+        }
         Ok(output)
     }
 
@@ -83,9 +86,9 @@ impl FlacFrameStreamDecoder {
         if self.finished {
             return Err(FlacFrameSequenceError::AlreadyFinished);
         }
+        self.finished = true;
         let mut output = Vec::new();
         self.process_ready(&mut output)?;
-        self.finished = true;
         if self.buffer.is_empty() {
             return Err(FlacFrameSequenceError::EmptyInput);
         }
@@ -281,6 +284,42 @@ mod tests {
             Some(FlacFrameSequenceError::AlreadyFinished));
         assert_eq!(decoder.finish().err(),
             Some(FlacFrameSequenceError::AlreadyFinished));
+    }
+
+    #[test]
+    fn enters_terminal_state_after_invalid_frame_sequence() {
+        let info = stream_info(0);
+        let mut decoder = FlacFrameStreamDecoder::new(info, 128).unwrap();
+        // A valid frame header with an invalid CRC-8 is rejected during boundary scanning.
+        let mut malformed = frame(0);
+        malformed[6] ^= 0x01;
+        let mut input = malformed;
+        input.extend_from_slice(&frame(1));
+        assert!(decoder.push(&input).is_err());
+        assert_eq!(
+            decoder.push(&frame(2)).err(),
+            Some(FlacFrameSequenceError::AlreadyFinished)
+        );
+        assert_eq!(
+            decoder.finish().err(),
+            Some(FlacFrameSequenceError::AlreadyFinished)
+        );
+    }
+
+    #[test]
+    fn enters_terminal_state_after_truncated_finish() {
+        let info = stream_info(0);
+        let mut decoder = FlacFrameStreamDecoder::new(info, 128).unwrap();
+        decoder.push(&[0xff, 0xf8]).unwrap();
+        assert!(decoder.finish().is_err());
+        assert_eq!(
+            decoder.push(&frame(0)).err(),
+            Some(FlacFrameSequenceError::AlreadyFinished)
+        );
+        assert_eq!(
+            decoder.finish().err(),
+            Some(FlacFrameSequenceError::AlreadyFinished)
+        );
     }
 
     #[test]
