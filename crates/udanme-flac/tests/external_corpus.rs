@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use udanme_flac::decode_file;
+use udanme_flac::{decode_file, FlacFileStreamDecoder};
 
 const MANIFEST: &str = include_str!("data/flac-testbench-manifest.tsv");
 
@@ -184,6 +184,54 @@ fn valid_corpus_matches_reference_pcm_byte_for_byte() {
             "sample count mismatch for {}",
             path.display()
         );
+        checked += 1;
+    }
+
+    assert!(checked >= 10, "manifest must exercise at least ten valid files");
+}
+
+#[test]
+#[ignore = "requires pinned CC0 corpus and the flac reference decoder"]
+fn incremental_file_stream_matches_whole_file_decoder_for_valid_corpus() {
+    let root = corpus_root();
+    let mut checked = 0usize;
+
+    for (class, relative, coverage) in entries() {
+        if class != "valid" {
+            continue;
+        }
+        let path = root.join(relative);
+        let input = fs::read(&path).unwrap_or_else(|error| {
+            panic!("cannot read corpus fixture {}: {error}", path.display())
+        });
+        let expected = decode_file(&input).unwrap_or_else(|error| {
+            panic!("whole-file decoder rejected {} ({coverage}): {error}", path.display())
+        });
+        let mut decoder = FlacFileStreamDecoder::new(16 * 1024 * 1024, 4 * 1024 * 1024)
+            .expect("non-zero streaming limits");
+        let mut actual_frames = Vec::new();
+        let mut offset = 0usize;
+        let mut chunk_size = 1usize;
+
+        while offset < input.len() {
+            let end = offset.saturating_add(chunk_size).min(input.len());
+            let emitted = decoder.push(&input[offset..end]).unwrap_or_else(|error| {
+                panic!("incremental decoder rejected {} ({coverage}): {error}", path.display())
+            });
+            actual_frames.extend(emitted);
+            offset = end;
+            chunk_size = if chunk_size >= 127 { 1 } else { chunk_size + 1 };
+        }
+
+        let finished = decoder.finish().unwrap_or_else(|error| {
+            panic!("incremental decoder could not finish {} ({coverage}): {error}", path.display())
+        });
+        actual_frames.push(finished.final_frame().clone());
+
+        assert_eq!(finished.metadata(), expected.metadata(), "metadata mismatch for {}", path.display());
+        assert_eq!(actual_frames, expected.frames(), "frame mismatch for {}", path.display());
+        assert_eq!(finished.samples_per_channel(), expected.samples_per_channel());
+        assert_eq!(finished.md5_status(), expected.md5_status());
         checked += 1;
     }
 
