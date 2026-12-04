@@ -269,4 +269,73 @@ mod tests {
         bytes[32..34].copy_from_slice(&2_u16.to_le_bytes());
         assert_eq!(WavReader::new(&bytes).err(), Some(WavError::InvalidFormat));
     }
+
+    #[test]
+    fn accepts_data_before_format_and_ignores_bytes_after_riff_boundary() {
+        let encoded = write_wav(&sample_pcm()).unwrap();
+        let mut reordered = Vec::with_capacity(encoded.len() + 3);
+        reordered.extend_from_slice(&encoded[..12]);
+        reordered.extend_from_slice(&encoded[36..]);
+        reordered.extend_from_slice(&encoded[12..36]);
+        let riff_size = u32::try_from(reordered.len() - 8).unwrap();
+        reordered[4..8].copy_from_slice(&riff_size.to_le_bytes());
+        reordered.extend_from_slice(b"tail");
+
+        let decoded = WavReader::new(&reordered).unwrap();
+        assert_eq!(decoded.pcm().data().as_bytes(), sample_pcm().data().as_bytes());
+    }
+
+    #[test]
+    fn writes_and_reads_odd_sized_mono_u8_payload_with_riff_padding() {
+        let spec = AudioSpec::new(44_100, 1, PcmSampleFormat::U8).unwrap();
+        let pcm = PcmBuffer::new(
+            spec,
+            MediaBuffer::try_from_vec(vec![128]).unwrap(),
+        ).unwrap();
+
+        let encoded = write_wav(&pcm).unwrap();
+        assert_eq!(u32::from_le_bytes(encoded[4..8].try_into().unwrap()), 38);
+        assert_eq!(u32::from_le_bytes(encoded[40..44].try_into().unwrap()), 1);
+        assert_eq!(encoded.len(), 46);
+        assert_eq!(encoded[45], 0);
+
+        let decoded = WavReader::new(&encoded).unwrap();
+        assert_eq!(decoded.pcm().data().as_bytes(), &[128]);
+    }
+
+    #[test]
+    fn rejects_odd_sized_chunk_without_required_padding() {
+        let encoded = write_wav(&sample_pcm()).unwrap();
+        let mut malformed = Vec::with_capacity(encoded.len() + 9);
+        malformed.extend_from_slice(&encoded[..12]);
+        malformed.extend_from_slice(b"JUNK");
+        malformed.extend_from_slice(&1_u32.to_le_bytes());
+        malformed.push(b'x');
+        malformed.extend_from_slice(&encoded[12..]);
+        let riff_size = u32::try_from(malformed.len() - 8).unwrap();
+        malformed[4..8].copy_from_slice(&riff_size.to_le_bytes());
+
+        assert_eq!(WavReader::new(&malformed).err(), Some(WavError::TruncatedChunk));
+    }
+
+    #[test]
+    fn rejects_duplicate_data_chunks() {
+        let encoded = write_wav(&sample_pcm()).unwrap();
+        let mut malformed = encoded.clone();
+        malformed.extend_from_slice(&encoded[36..]);
+        let riff_size = u32::try_from(malformed.len() - 8).unwrap();
+        malformed[4..8].copy_from_slice(&riff_size.to_le_bytes());
+
+        assert_eq!(WavReader::new(&malformed).err(), Some(WavError::DuplicateChunk));
+    }
+
+    #[test]
+    fn rejects_partial_chunk_header_at_riff_boundary() {
+        let mut malformed = write_wav(&sample_pcm()).unwrap();
+        malformed.extend_from_slice(b"JUNK");
+        let riff_size = u32::try_from(malformed.len() - 8).unwrap();
+        malformed[4..8].copy_from_slice(&riff_size.to_le_bytes());
+
+        assert_eq!(WavReader::new(&malformed).err(), Some(WavError::TruncatedChunk));
+    }
 }
