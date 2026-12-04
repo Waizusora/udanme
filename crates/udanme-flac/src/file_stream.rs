@@ -2,7 +2,7 @@
 
 use crate::{
     FlacDecodedFrame, FlacFrameSequenceError, FlacFrameStreamDecoder, FlacMd5Error,
-    FlacMd5Status, FlacMd5Verifier, FlacMetadata, FlacMetadataError, FlacStreamInfo,
+    FlacMd5Status, FlacMd5Verifier, FlacMetadata, FlacMetadataError,
     parse_metadata,
 };
 
