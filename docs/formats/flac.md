@@ -108,6 +108,16 @@ This document describes the current scope of `udanme-flac`. It implements metada
 - Run locally after downloading the manifest files and installing the reference `flac` CLI: `UDANME_FLAC_CORPUS_DIR=/path/to/corpus cargo test -p udanme-flac --test external_corpus -- --ignored --nocapture`.
 - The external corpus is not vendored in the runtime crate and the reference decoder is not a runtime dependency. Corpus coverage is representative, not exhaustive certification of every FLAC stream or decoder implementation.
 
+## Incremental whole-file decoding
+
+- `FlacFileStreamDecoder` accepts complete FLAC file bytes incrementally, including the marker, metadata blocks, and audio frames.
+- Metadata is buffered only until the last metadata block is complete. The metadata buffer has an explicit caller-configured limit; declared block lengths are checked against that limit before more bytes are retained.
+- After metadata parsing, audio bytes are passed in bounded pieces to `FlacFrameStreamDecoder`. Completed frames are returned by `push`; the final frame is returned by `finish`.
+- PCM MD5 is updated as each completed frame is emitted. The decoder retains the digest state and sample count, not decoded PCM history.
+- `finish` validates the final frame, declared total sample count, and STREAMINFO MD5. A zero STREAMINFO MD5 is reported as unavailable by the existing verifier semantics.
+- The API is terminal after a parsing/decoding error or after `finish`. The caller configures independent metadata and pending-frame byte limits.
+- The incremental API currently does not build the random-access SEEKTABLE index. Use `decode_file` when retained frames and verified sample seeking are required.
+
 ## Adversarial testing and fuzzing
 
 - Deterministic regression tests exercise malformed metadata headers, maximum 24-bit declared payload lengths, truncated headers, and generated arbitrary metadata bytes. The parser must return an error rather than panic or read beyond the supplied slice.
