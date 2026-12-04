@@ -180,6 +180,19 @@ pub fn write_wav(pcm: &PcmBuffer) -> WavResult<Vec<u8>> {
 
 fn parse_format(bytes: &[u8]) -> WavResult<AudioSpec> {
     if bytes.len() < 16 { return Err(WavError::InvalidFormat); }
+    // WAVEFORMAT (16-byte PCM layout) is valid without an extension.
+    // WAVEFORMATEX carries cbSize at byte 16; reject partial or inconsistent
+    // extension declarations instead of silently accepting malformed fmt chunks.
+    if bytes.len() == 17 {
+        return Err(WavError::InvalidFormat);
+    }
+    if bytes.len() >= 18 {
+        let extension_size = usize::from(read_u16(bytes, 16)?);
+        if 18_usize.checked_add(extension_size) != Some(bytes.len()) {
+            return Err(WavError::InvalidFormat);
+        }
+    }
+
     let encoding = read_u16(bytes, 0)?;
     let channels = read_u16(bytes, 2)?;
     let sample_rate = read_u32(bytes, 4)?;
@@ -261,6 +274,43 @@ mod tests {
         let riff_size = (bytes.len() - 8) as u32;
         bytes[4..8].copy_from_slice(&riff_size.to_le_bytes());
         assert!(WavReader::new(&bytes).is_ok());
+    }
+
+    #[test]
+    fn accepts_wavformatex_with_empty_extension() {
+        let encoded = write_wav(&sample_pcm()).unwrap();
+        let mut extended = Vec::with_capacity(encoded.len() + 2);
+        extended.extend_from_slice(&encoded[..36]);
+        extended.extend_from_slice(&[0, 0]); // cbSize = 0
+        extended.extend_from_slice(&encoded[36..]);
+        extended[16..20].copy_from_slice(&18_u32.to_le_bytes());
+        let riff_size = u32::try_from(extended.len() - 8).unwrap();
+        extended[4..8].copy_from_slice(&riff_size.to_le_bytes());
+
+        assert!(WavReader::new(&extended).is_ok());
+    }
+
+    #[test]
+    fn rejects_partial_or_inconsistent_wavformatex_extension() {
+        let encoded = write_wav(&sample_pcm()).unwrap();
+
+        let mut partial = Vec::with_capacity(encoded.len() + 1);
+        partial.extend_from_slice(&encoded[..36]);
+        partial.push(0);
+        partial.extend_from_slice(&encoded[36..]);
+        partial[16..20].copy_from_slice(&17_u32.to_le_bytes());
+        let riff_size = u32::try_from(partial.len() - 8).unwrap();
+        partial[4..8].copy_from_slice(&riff_size.to_le_bytes());
+        assert_eq!(WavReader::new(&partial).err(), Some(WavError::InvalidFormat));
+
+        let mut inconsistent = Vec::with_capacity(encoded.len() + 2);
+        inconsistent.extend_from_slice(&encoded[..36]);
+        inconsistent.extend_from_slice(&[2, 0]); // declares two extension bytes
+        inconsistent.extend_from_slice(&encoded[36..]);
+        inconsistent[16..20].copy_from_slice(&18_u32.to_le_bytes());
+        let riff_size = u32::try_from(inconsistent.len() - 8).unwrap();
+        inconsistent[4..8].copy_from_slice(&riff_size.to_le_bytes());
+        assert_eq!(WavReader::new(&inconsistent).err(), Some(WavError::InvalidFormat));
     }
 
     #[test]
