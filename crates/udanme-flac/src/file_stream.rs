@@ -469,7 +469,7 @@ mod tests {
 
         let mut over_limit = FlacFileStreamDecoder::new(8, 128).unwrap();
         assert_eq!(
-            over_limit.push(b"fLaC\\x80\\x00\\x00\\x22").err(),
+            over_limit.push(b"fLaC\x80\x00\x00\x22").err(),
             Some(FlacFileStreamError::MetadataBufferLimitExceeded)
         );
         assert_eq!(
