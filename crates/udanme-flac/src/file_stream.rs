@@ -320,12 +320,16 @@ mod tests {
     }
 
     fn stream_info(md5: [u8; 16]) -> Vec<u8> {
+        stream_info_with_samples(md5, 16)
+    }
+
+    fn stream_info_with_samples(md5: [u8; 16], samples: u64) -> Vec<u8> {
         let mut file = b"fLaC".to_vec();
         file.extend_from_slice(&[0x80, 0, 0, 34]);
         let mut payload = [0u8; 34];
         payload[..2].copy_from_slice(&16u16.to_be_bytes());
         payload[2..4].copy_from_slice(&16u16.to_be_bytes());
-        let packed = (48_000u64 << 44) | (15u64 << 36) | 16;
+        let packed = (48_000u64 << 44) | (15u64 << 36) | samples;
         payload[10..18].copy_from_slice(&packed.to_be_bytes());
         payload[18..34].copy_from_slice(&md5);
         file.extend_from_slice(&payload);
@@ -333,7 +337,11 @@ mod tests {
     }
 
     fn zero_frame() -> Vec<u8> {
-        let mut frame = vec![0xff, 0xf8, 0x60, 0x00, 0x00, 15];
+        zero_frame_number(0)
+    }
+
+    fn zero_frame_number(number: u8) -> Vec<u8> {
+        let mut frame = vec![0xff, 0xf8, 0x60, 0x00, number, 15];
         let header_crc = crc8(&frame);
         frame.push(header_crc);
         frame.push(0x00);
@@ -364,6 +372,24 @@ mod tests {
         assert_eq!(finished.samples_per_channel(), 16);
         assert_eq!(finished.md5_status(), FlacMd5Status::Verified);
         assert_eq!(finished.metadata().stream_info().channels(), 1);
+    }
+
+    #[test]
+    fn emits_completed_frames_and_verifies_md5_across_multiple_frames() {
+        let digest: [u8; 16] = Md5::digest([0u8; 64]).into();
+        let mut input = stream_info_with_samples(digest, 32);
+        input.extend_from_slice(&zero_frame_number(0));
+        input.extend_from_slice(&zero_frame_number(1));
+
+        let mut decoder = FlacFileStreamDecoder::new(1024, 128).unwrap();
+        let emitted = decoder.push(&input).unwrap();
+        assert_eq!(emitted.len(), 1);
+        assert_eq!(emitted[0].header().coded_number(), 0);
+
+        let finished = decoder.finish().unwrap();
+        assert_eq!(finished.final_frame().header().coded_number(), 1);
+        assert_eq!(finished.samples_per_channel(), 32);
+        assert_eq!(finished.md5_status(), FlacMd5Status::Verified);
     }
 
     #[test]
