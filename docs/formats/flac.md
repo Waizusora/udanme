@@ -116,6 +116,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
 - PCM MD5 is updated as each completed frame is emitted. The decoder retains the digest state and sample count, not decoded PCM history.
 - `finish` validates the final frame, declared total sample count, and STREAMINFO MD5. A zero STREAMINFO MD5 is reported as unavailable by the existing verifier semantics.
 - The API is terminal after a parsing/decoding error or after `finish`. The caller configures independent metadata and pending-frame byte limits.
+- Regression tests exercise every possible single split boundary of a multi-frame file, including splits inside the marker, metadata header/payload, and frame data; they also verify exact metadata-buffer limit acceptance and one-byte-under-limit rejection.
 - The incremental API currently does not build the random-access SEEKTABLE index. Use `decode_file` when retained frames and verified sample seeking are required.
 
 ## Adversarial testing and fuzzing
