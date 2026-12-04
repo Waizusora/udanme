@@ -79,6 +79,7 @@ impl FlacFileStreamFinish {
 pub struct FlacFileStreamDecoder {
     metadata_buffer: Vec<u8>,
     metadata_limit: usize,
+    max_frame_buffer_bytes: usize,
     metadata: Option<FlacMetadata>,
     frame_decoder: Option<FlacFrameStreamDecoder>,
     verifier: Option<FlacMd5Verifier>,
@@ -102,13 +103,10 @@ impl FlacFileStreamDecoder {
         if max_metadata_bytes == 0 || max_frame_buffer_bytes == 0 {
             return Err(FlacFileStreamError::InvalidBufferLimit);
         }
-        // Validate the frame limit before any input is accepted.
-        if max_frame_buffer_bytes == 0 {
-            return Err(FlacFileStreamError::InvalidBufferLimit);
-        }
         Ok(Self {
             metadata_buffer: Vec::new(),
             metadata_limit: max_metadata_bytes,
+            max_frame_buffer_bytes,
             metadata: None,
             frame_decoder: None,
             verifier: None,
@@ -193,9 +191,7 @@ impl FlacFileStreamDecoder {
     }
 
     fn frame_limit_from_configuration(&self) -> Result<usize, FlacFileStreamError> {
-        // The frame decoder is constructed lazily; this value is stored separately
-        // by the constructor in the next field of the decoder.
-        self.frame_limit.ok_or(FlacFileStreamError::InvalidBufferLimit)
+        Ok(self.max_frame_buffer_bytes)
     }
 
     fn push_audio(
