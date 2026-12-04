@@ -450,4 +450,71 @@ mod tests {
         );
         assert_eq!(decoder.finish().err(), Some(FlacFileStreamError::AlreadyFinished));
     }
+
+    #[test]
+    fn metadata_push_errors_make_the_decoder_terminal() {
+        let mut invalid_marker = FlacFileStreamDecoder::new(128, 128).unwrap();
+        assert_eq!(
+            invalid_marker.push(b"nope").err(),
+            Some(FlacFileStreamError::Metadata(FlacMetadataError::InvalidMarker))
+        );
+        assert_eq!(
+            invalid_marker.push(&valid_file()).err(),
+            Some(FlacFileStreamError::AlreadyFinished)
+        );
+        assert_eq!(
+            invalid_marker.finish().err(),
+            Some(FlacFileStreamError::AlreadyFinished)
+        );
+
+        let mut over_limit = FlacFileStreamDecoder::new(8, 128).unwrap();
+        assert_eq!(
+            over_limit.push(b"fLaC\\x80\\x00\\x00\\x22").err(),
+            Some(FlacFileStreamError::MetadataBufferLimitExceeded)
+        );
+        assert_eq!(
+            over_limit.push(&valid_file()).err(),
+            Some(FlacFileStreamError::AlreadyFinished)
+        );
+    }
+
+    #[test]
+    fn frame_finish_errors_make_the_decoder_terminal() {
+        let mut input = stream_info([0; 16]);
+        input.extend_from_slice(&zero_frame()[..7]);
+        let mut decoder = FlacFileStreamDecoder::new(1024, 128).unwrap();
+        decoder.push(&input).unwrap();
+        assert!(matches!(
+            decoder.finish(),
+            Err(FlacFileStreamError::Frames(_))
+        ));
+        assert_eq!(
+            decoder.push(&zero_frame()).err(),
+            Some(FlacFileStreamError::AlreadyFinished)
+        );
+        assert_eq!(
+            decoder.finish().err(),
+            Some(FlacFileStreamError::AlreadyFinished)
+        );
+    }
+
+    #[test]
+    fn md5_finish_errors_make_the_decoder_terminal() {
+        let mut input = stream_info([0x5a; 16]);
+        input.extend_from_slice(&zero_frame());
+        let mut decoder = FlacFileStreamDecoder::new(1024, 128).unwrap();
+        decoder.push(&input).unwrap();
+        assert!(matches!(
+            decoder.finish(),
+            Err(FlacFileStreamError::Md5(FlacMd5Error::Mismatch { .. }))
+        ));
+        assert_eq!(
+            decoder.push(&zero_frame()).err(),
+            Some(FlacFileStreamError::AlreadyFinished)
+        );
+        assert_eq!(
+            decoder.finish().err(),
+            Some(FlacFileStreamError::AlreadyFinished)
+        );
+    }
 }
