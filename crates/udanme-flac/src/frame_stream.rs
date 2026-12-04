@@ -260,6 +260,43 @@ mod tests {
     }
 
     #[test]
+    fn decoding_is_invariant_at_every_single_split_boundary() {
+        let info = stream_info(32);
+        let mut input = frame(0);
+        input.extend_from_slice(&frame(1));
+        let expected = decode_frame_sequence(&input, info).unwrap();
+
+        for split in 0..=input.len() {
+            let mut decoder = FlacFrameStreamDecoder::new(info, 128).unwrap();
+            let mut actual = decoder.push(&input[..split]).unwrap();
+            assert!(decoder.buffered_len() <= decoder.max_buffer_bytes());
+            actual.extend(decoder.push(&input[split..]).unwrap());
+            assert!(decoder.buffered_len() <= decoder.max_buffer_bytes());
+            actual.push(decoder.finish().unwrap());
+            assert_eq!(actual, expected, "frame output differs at split {split}");
+            assert_eq!(decoder.buffered_len(), 0);
+        }
+    }
+
+    #[test]
+    fn decoding_is_invariant_for_single_byte_chunks() {
+        let info = stream_info(32);
+        let mut input = frame(0);
+        input.extend_from_slice(&frame(1));
+        let expected = decode_frame_sequence(&input, info).unwrap();
+        let mut decoder = FlacFrameStreamDecoder::new(info, 128).unwrap();
+        let mut actual = Vec::new();
+
+        for byte in &input {
+            actual.extend(decoder.push(core::slice::from_ref(byte)).unwrap());
+            assert!(decoder.buffered_len() <= decoder.max_buffer_bytes());
+        }
+        actual.push(decoder.finish().unwrap());
+        assert_eq!(actual, expected);
+        assert_eq!(decoder.buffered_len(), 0);
+    }
+
+    #[test]
     fn output_matches_whole_sequence_decoder() {
         let info = stream_info(32);
         let mut input = frame(0);
