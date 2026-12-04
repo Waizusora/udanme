@@ -6,11 +6,13 @@ The project prioritizes format correctness, defensive parsing, interoperability,
 
 ## Current implementation
 
-- **Core:** bounded immutable media buffers and rational media timestamps.
+- **Core:** bounded immutable media buffers, shared media metadata/errors, and rational media timestamps.
 - **Audio:** PCM sample formats and RIFF/WAVE PCM reader and writer.
 - **Video:** validated RGB24, RGBA, BGRA, and planar YUV420P frame layouts.
 - **Containers:** IVF parsing and writing; VP8/VP9 frame payloads remain opaque.
-- **FLAC:** metadata, frame-header, subframe-header, and residual-layout parsing foundations. Full sample reconstruction is not implemented.
+- **FLAC:** typed metadata parsing, frame and subframe decoding, residual reconstruction, stereo decorrelation, CRC validation, whole-file decoding, incremental frame/file decoding, MD5 verification, and validated SEEKTABLE sample lookup.
+
+FLAC encoding, image decoding, and network or filesystem access are not implemented. See the [FLAC implementation status](docs/formats/flac.md) for exact coverage and limitations.
 
 ## Project principles
 
