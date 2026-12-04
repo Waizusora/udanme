@@ -407,7 +407,7 @@ mod tests {
 
     #[test]
     fn rejects_riff_form_without_wave_type_bytes() {
-        let malformed = *b"RIFF\\x04\\x00\\x00\\x00";
+        let malformed = *b"RIFF\x04\x00\x00\x00";
         assert_eq!(WavReader::new(&malformed).err(), Some(WavError::InvalidHeader));
     }
 
