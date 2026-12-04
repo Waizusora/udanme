@@ -160,7 +160,11 @@ pub fn write_wav(pcm: &PcmBuffer) -> WavResult<Vec<u8>> {
         _ => 1_u16,
     };
 
-    let mut output = Vec::with_capacity(8 + riff_size as usize);
+    let output_capacity = usize::try_from(riff_size)
+        .ok()
+        .and_then(|size| size.checked_add(8))
+        .ok_or(WavError::SizeOverflow)?;
+    let mut output = Vec::with_capacity(output_capacity);
     output.extend_from_slice(b"RIFF");
     push_u32(&mut output, riff_size);
     output.extend_from_slice(b"WAVEfmt ");
@@ -377,6 +381,34 @@ mod tests {
         malformed[4..8].copy_from_slice(&riff_size.to_le_bytes());
 
         assert_eq!(WavReader::new(&malformed).err(), Some(WavError::DuplicateChunk));
+    }
+
+    #[test]
+    fn rejects_chunk_payload_crossing_riff_boundary_even_with_trailing_bytes() {
+        let encoded = write_wav(&sample_pcm()).unwrap();
+        let mut malformed = encoded.clone();
+        // Declare a data payload one byte longer than the RIFF boundary.
+        malformed[40..44].copy_from_slice(&9_u32.to_le_bytes());
+        malformed.extend_from_slice(b"outside");
+        assert_eq!(WavReader::new(&malformed).err(), Some(WavError::TruncatedChunk));
+    }
+
+    #[test]
+    fn rejects_truncated_format_chunk_payload() {
+        let mut malformed = write_wav(&sample_pcm()).unwrap();
+        // Keep the RIFF container length intact, but shorten fmt payload below
+        // the mandatory 16-byte WAVEFORMAT structure.
+        malformed[16..20].copy_from_slice(&15_u32.to_le_bytes());
+        let riff_size = u32::try_from(malformed.len() - 8).unwrap();
+        malformed[4..8].copy_from_slice(&riff_size.to_le_bytes());
+
+        assert_eq!(WavReader::new(&malformed).err(), Some(WavError::InvalidFormat));
+    }
+
+    #[test]
+    fn rejects_riff_form_without_wave_type_bytes() {
+        let malformed = *b"RIFF\\x04\\x00\\x00\\x00";
+        assert_eq!(WavReader::new(&malformed).err(), Some(WavError::InvalidHeader));
     }
 
     #[test]
