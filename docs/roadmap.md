@@ -1,30 +1,36 @@
 # Development roadmap
 
-Udanme is developed in small, testable stages. A stage is complete only after its implementation, documentation, regression tests, and CI quality checks succeed.
+Udanme is developed in small, testable stages. A stage is complete only after its implementation, documentation, regression tests, and applicable CI checks succeed. Implemented capabilities below describe the current repository state; they are not claims of exhaustive format certification.
 
-## Current foundation
+## Implemented foundation
 
-- Core media buffer, metadata, error, and timestamp primitives.
-- PCM formats and WAV PCM/IEEE-float I/O.
-- Validated RGB/YUV video frame layouts.
-- IVF container parsing and writing with opaque VP8/VP9 payloads.
-- FLAC metadata, frame-header, subframe-header, and residual-layout parsing foundations.
+- **Core:** bounded immutable media buffers, shared metadata/errors, and rational media timestamps.
+- **Audio:** PCM sample formats and RIFF/WAVE PCM I/O.
+- **Video:** validated RGB24, RGBA, BGRA, and planar YUV420P frame layouts.
+- **Containers:** IVF parsing and writing. VP8/VP9 payloads are retained as opaque frame data.
+- **FLAC:** typed metadata parsing; frame-header and subframe parsing; constant, verbatim, fixed-predictor, and LPC sample reconstruction; Rice and escape residual decoding; stereo decorrelation; frame CRC validation; sequential and incremental frame decoding; whole-file and incremental file decoding; PCM MD5 verification; and validated SEEKTABLE sample lookup.
+- **FLAC validation:** RFC 9639 conformance vectors, pinned external differential corpus, malformed-file rejection, regression tests for chunk-boundary invariance and terminal error states, and bounded fuzz targets.
 
-## Planned direction
+See [format-specific FLAC documentation](formats/flac.md) for detailed supported behavior, test coverage, and known limitations.
 
-1. Complete FLAC residual partition parameter and residual-value parsing.
-2. Implement FLAC subframe sample reconstruction and frame-level validation.
-3. Add independent interoperability fixtures and malformed-input regression coverage.
-4. Continue foundational audio processing (resampling, mixing, and DSP).
-5. Introduce RTP/RTCP foundations after the media primitives are stable.
+## Next engineering priorities
+
+1. Continue FLAC conformance expansion with independently sourced vectors for variable-block streams, additional channel assignments, higher bit depths, multichannel layouts, and metadata boundary cases.
+2. Review and improve audio PCM/WAV edge-case coverage and interoperability.
+3. Expand container validation while keeping codec payload interpretation separate.
+4. Reassess foundational audio processing (resampling, mixing, and DSP) only after format primitives and their tests are stable.
+5. Introduce RTP/RTCP foundations after media primitives are stable and their scope is separately specified.
+
+Each priority should be split into independently reviewable stages with specification references, negative tests, and interoperability checks where an independent oracle exists.
 
 ## Deferred scope
 
-Opus, VP8/VP9/AV1 decoding, Matroska, hardware acceleration, and other complex codec/container work remain deferred until a separate scope and dependency review.
+FLAC encoding, Opus, VP8/VP9/AV1 decoding, Matroska, image decoding, hardware acceleration, and platform-specific I/O remain deferred until a separate scope and dependency review. Udanme does not depend on FFmpeg or GStreamer.
 
 ## Completion criteria
 
 - Public-format requirements are represented in code and documentation.
 - Invalid and truncated input is rejected deterministically.
-- Boundary, regression, and interoperability tests are present.
+- Boundary, regression, and interoperability tests are present where applicable.
 - Clippy, workspace tests, and rustdoc CI pass.
+- Fuzzing and external interoperability workflows pass when affected by the change.
