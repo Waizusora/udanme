@@ -477,7 +477,6 @@ fn parse_stream_info(data: &[u8]) -> Result<FlacStreamInfo, FlacMetadataError> {
 
     if min_block_size < 16
         || max_block_size < min_block_size
-        || sample_rate == 0
         || sample_rate > 655_350
         || !(4..=32).contains(&bits_per_sample)
         || (min_frame_size != 0 && max_frame_size != 0 && min_frame_size > max_frame_size)
@@ -554,6 +553,18 @@ mod tests {
         assert_eq!(metadata.blocks()[2], FlacMetadataBlock::Application {
             id: *b"TEST", data: vec![1, 2],
         });
+    }
+
+    #[test]
+    fn accepts_zero_sample_rate_for_non_audio_streaminfo() {
+        let mut bytes = file(&[]);
+        let packed = (1u64 << 41) | (15u64 << 36) | 96_000;
+        bytes[18..26].copy_from_slice(&packed.to_be_bytes());
+
+        let (metadata, offset) = parse_metadata(&bytes).unwrap();
+        assert_eq!(metadata.stream_info().sample_rate(), 0);
+        assert_eq!(metadata.stream_info().channels(), 2);
+        assert_eq!(offset, bytes.len());
     }
 
     #[test]
