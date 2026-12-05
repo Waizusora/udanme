@@ -1,3 +1,5 @@
+//! Differential tests against PCM WAVE files generated and checked by Python's standard library.
+
 use std::{env, fs, path::PathBuf};
 
 use udanme_audio::{AudioSpec, PcmBuffer, PcmSampleFormat, WavReader, write_wav};
