@@ -1,0 +1,45 @@
+name: WAV external interoperability
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wav-interoperability-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-wave:
+    name: Python standard-library differential tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Udanme source archive
+        env:
+          REPOSITORY: ${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 3 \
+            "https://codeload.github.com/${REPOSITORY}/tar.gz/${REVISION}" \
+            --output "${RUNNER_TEMP}/udanme-source.tar.gz"
+          tar -tzf "${RUNNER_TEMP}/udanme-source.tar.gz" >/dev/null
+          tar -xzf "${RUNNER_TEMP}/udanme-source.tar.gz" \
+            --strip-components=1 -C "${GITHUB_WORKSPACE}"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Generate independent PCM WAVE corpus
+        run: python3 crates/udanme-audio/tests/wav_interop.py generate "${RUNNER_TEMP}/wav-interop"
+
+      - name: Run Rust differential tests
+        env:
+          UDANME_WAV_INTEROP_DIR: ${{ runner.temp }}/wav-interop
+        run: cargo test -p udanme-audio --test wav_interop -- --nocapture
+
+      - name: Verify Rust output with Python wave module
+        run: python3 crates/udanme-audio/tests/wav_interop.py verify "${RUNNER_TEMP}/wav-interop"
