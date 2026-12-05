@@ -10,6 +10,7 @@ Udanme is developed in small, testable stages. A stage is complete only after it
 - **Containers:** IVF parsing and writing. VP8/VP9 payloads are retained as opaque frame data.
 - **FLAC:** typed metadata parsing; frame-header and subframe parsing; constant, verbatim, fixed-predictor, and LPC sample reconstruction; Rice and escape residual decoding; stereo decorrelation; frame CRC validation; sequential and incremental frame decoding; whole-file and incremental file decoding; PCM MD5 verification; and validated SEEKTABLE sample lookup.
 - **FLAC validation:** RFC 9639 conformance vectors, pinned external differential corpus, malformed-file rejection, regression tests for chunk-boundary invariance and terminal error states, and bounded fuzz targets.
+- **WAV validation:** Python standard-library differential coverage for PCM 8/16/24/32-bit read/write interoperability.
 
 See [format-specific FLAC documentation](formats/flac.md) for detailed supported behavior, test coverage, and known limitations.
 
