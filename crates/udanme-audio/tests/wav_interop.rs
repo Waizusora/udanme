@@ -5,13 +5,16 @@ use std::{env, fs, path::PathBuf};
 use udanme_audio::{AudioSpec, PcmBuffer, PcmSampleFormat, WavReader, write_wav};
 use udanme_core::MediaBuffer;
 
-fn corpus_dir() -> PathBuf {
-    PathBuf::from(env::var_os("UDANME_WAV_INTEROP_DIR").expect("interop corpus directory"))
+fn corpus_dir() -> Option<PathBuf> {
+    env::var_os("UDANME_WAV_INTEROP_DIR").map(PathBuf::from)
 }
 
 #[test]
 fn python_wave_pcm_corpus_decodes_and_rust_output_is_exported() {
-    let root = corpus_dir();
+    let Some(root) = corpus_dir() else {
+        eprintln!("skipping external WAV differential test: UDANME_WAV_INTEROP_DIR is not set");
+        return;
+    };
     let formats = [
         (1_u16, PcmSampleFormat::U8),
         (2, PcmSampleFormat::I16Le),
