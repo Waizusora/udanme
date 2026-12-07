@@ -86,7 +86,7 @@ jobs:
           mkdir -p "${root}"
           base="https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/${CORPUS_REVISION}"
 
-          while IFS=
+          while IFS="$(printf '\011')" read -r class relative expected_sha coverage; do
             [[ -z "${class}" ]] && continue
             destination="${root}/${relative}"
             mkdir -p "$(dirname "${destination}")"
@@ -114,7 +114,6 @@ jobs:
           path: ${{ runner.temp }}/flac-testbench
           if-no-files-found: ignore
           retention-days: 7
-\t' read -r class relative expected_sha coverage; do
             [[ -z "${class}" ]] && continue
             destination="${root}/${relative}"
             mkdir -p "$(dirname "${destination}")"
