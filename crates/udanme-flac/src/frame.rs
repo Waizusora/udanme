@@ -206,7 +206,7 @@ pub fn parse_frame_header(
         _ => return Err(FlacFrameHeaderError::InvalidChannelOrSampleSize),
     };
 
-    if sample_rate == 0 || sample_rate > 655_350 {
+    if sample_rate == 0 {
         return Err(FlacFrameHeaderError::InvalidBlockOrRate);
     }
     // FLAC fixed-block frame numbers are limited to 31 bits; variable-block
@@ -290,12 +290,16 @@ mod tests {
     use crate::parse_metadata;
 
     fn stream_info() -> FlacStreamInfo {
+        stream_info_with_rate(48_000)
+    }
+
+    fn stream_info_with_rate(sample_rate: u32) -> FlacStreamInfo {
         let mut bytes = b"fLaC".to_vec();
         bytes.extend_from_slice(&[0x80, 0, 0, 34]);
         let mut data = [0u8; 34];
         data[..2].copy_from_slice(&16u16.to_be_bytes());
         data[2..4].copy_from_slice(&4096u16.to_be_bytes());
-        let packed = (48_000u64 << 44) | (1u64 << 41) | (15u64 << 36);
+        let packed = (u64::from(sample_rate) << 44) | (1u64 << 41) | (15u64 << 36);
         data[10..18].copy_from_slice(&packed.to_be_bytes());
         bytes.extend_from_slice(&data);
         parse_metadata(&bytes).unwrap().0.stream_info()
@@ -317,6 +321,13 @@ mod tests {
         assert_eq!(header.channel_assignment(), FlacChannelAssignment::Independent(2));
         assert_eq!(header.bits_per_sample(), 16);
         assert_eq!(header.header_size(), 6);
+    }
+
+    #[test]
+    fn accepts_full_streaminfo_sample_rate_when_header_uses_streaminfo() {
+        let info = stream_info_with_rate(1_048_575);
+        let parsed = parse_frame_header(&header(), info).unwrap();
+        assert_eq!(parsed.sample_rate(), 1_048_575);
     }
 
     #[test]
