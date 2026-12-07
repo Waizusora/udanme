@@ -50,3 +50,67 @@ jobs:
         run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+
+  flac-external-corpus:
+    name: FLAC reference interoperability
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source archive
+        env:
+          REPOSITORY: ${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 3 \
+            "https://codeload.github.com/${REPOSITORY}/tar.gz/${REVISION}" \
+            --output "${RUNNER_TEMP}/source.tar.gz"
+          tar -tzf "${RUNNER_TEMP}/source.tar.gz" >/dev/null
+          tar -xzf "${RUNNER_TEMP}/source.tar.gz" \
+            --strip-components=1 -C "${GITHUB_WORKSPACE}"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install reference FLAC decoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y flac
+          flac --version
+
+      - name: Download and verify pinned CC0 corpus
+        env:
+          CORPUS_REVISION: aa7b0c6cf32994c106ae517a08134c28a96ff5b2
+        run: |
+          set -euo pipefail
+          root="${RUNNER_TEMP}/flac-testbench"
+          mkdir -p "${root}"
+          base="https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/${CORPUS_REVISION}"
+
+          while IFS=$'\\t' read -r class relative expected_sha coverage; do
+            [[ -z "${class}" ]] && continue
+            destination="${root}/${relative}"
+            mkdir -p "$(dirname "${destination}")"
+            curl --fail --location --silent --show-error --retry 3 \
+              "${base}/${relative// /%20}" --output "${destination}"
+            actual_sha="$(git hash-object "${destination}")"
+            if [[ "${actual_sha}" != "${expected_sha}" ]]; then
+              echo "Git blob hash mismatch for ${relative}: ${actual_sha}" >&2
+              exit 1
+            fi
+          done < crates/udanme-flac/tests/data/flac-testbench-manifest.tsv
+
+          test "$(git hash-object crates/udanme-flac/tests/data/FLAC-TESTBENCH-LICENSE.txt)" = "0e259d42c996742e9e3cba14c677129b2c1b6311"
+
+      - name: Run FLAC differential and malformed corpus tests
+        env:
+          UDANME_FLAC_CORPUS_DIR: ${{ runner.temp }}/flac-testbench
+        run: cargo test -p udanme-flac --test external_corpus -- --ignored --nocapture
+
+      - name: Preserve corpus on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: flac-testbench-diagnostics
+          path: ${{ runner.temp }}/flac-testbench
+          if-no-files-found: ignore
+          retention-days: 7
