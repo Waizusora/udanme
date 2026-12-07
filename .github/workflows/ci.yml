@@ -114,30 +114,3 @@ jobs:
           path: ${{ runner.temp }}/flac-testbench
           if-no-files-found: ignore
           retention-days: 7
-            [[ -z "${class}" ]] && continue
-            destination="${root}/${relative}"
-            mkdir -p "$(dirname "${destination}")"
-            curl --fail --location --silent --show-error --retry 3 \
-              "${base}/${relative// /%20}" --output "${destination}"
-            actual_sha="$(git hash-object "${destination}")"
-            if [[ "${actual_sha}" != "${expected_sha}" ]]; then
-              echo "Git blob hash mismatch for ${relative}: ${actual_sha}" >&2
-              exit 1
-            fi
-          done < crates/udanme-flac/tests/data/flac-testbench-manifest.tsv
-
-          test "$(git hash-object crates/udanme-flac/tests/data/FLAC-TESTBENCH-LICENSE.txt)" = "0e259d42c996742e9e3cba14c677129b2c1b6311"
-
-      - name: Run FLAC differential and malformed corpus tests
-        env:
-          UDANME_FLAC_CORPUS_DIR: ${{ runner.temp }}/flac-testbench
-        run: cargo test -p udanme-flac --test external_corpus -- --ignored --nocapture
-
-      - name: Preserve corpus on failure
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: flac-testbench-diagnostics
-          path: ${{ runner.temp }}/flac-testbench
-          if-no-files-found: ignore
-          retention-days: 7
