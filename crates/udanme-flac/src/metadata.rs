@@ -477,7 +477,7 @@ fn parse_stream_info(data: &[u8]) -> Result<FlacStreamInfo, FlacMetadataError> {
 
     if min_block_size < 16
         || max_block_size < min_block_size
-        || sample_rate > 655_350
+        || sample_rate > 1_048_575
         || !(4..=32).contains(&bits_per_sample)
         || (min_frame_size != 0 && max_frame_size != 0 && min_frame_size > max_frame_size)
     {
@@ -565,6 +565,22 @@ mod tests {
         assert_eq!(metadata.stream_info().sample_rate(), 0);
         assert_eq!(metadata.stream_info().channels(), 2);
         assert_eq!(offset, bytes.len());
+    }
+
+    #[test]
+    fn accepts_streaminfo_sample_rates_above_legacy_limit_and_at_20_bit_maximum() {
+        for sample_rate in [655_351u32, 1_048_575] {
+            let mut bytes = file(&[]);
+            let packed = (u64::from(sample_rate) << 44)
+                | (1u64 << 41)
+                | (15u64 << 36)
+                | 96_000;
+            bytes[18..26].copy_from_slice(&packed.to_be_bytes());
+
+            let (metadata, offset) = parse_metadata(&bytes).unwrap();
+            assert_eq!(metadata.stream_info().sample_rate(), sample_rate);
+            assert_eq!(offset, bytes.len());
+        }
     }
 
     #[test]
