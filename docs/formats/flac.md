@@ -7,7 +7,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
 1. **Metadata and STREAMINFO**
    - Validates the `fLaC` marker and metadata block boundaries.
    - Requires STREAMINFO to be the first and only STREAMINFO block, with its mandated 34-byte payload.
-   - Validates block sizes, sample rate, channel count, bit depth, and frame-size bounds; permits a zero STREAMINFO sample rate for non-audio representations as specified by RFC 9639. Frame-header decoding still requires a non-zero audio sample rate.
+   - Validates block sizes, the full 20-bit STREAMINFO sample-rate range (0–1,048,575 Hz), channel count, bit depth, and frame-size bounds. A zero sample rate is permitted for non-audio representations as specified by RFC 9639; frame-header decoding still requires a non-zero audio sample rate.
    - Parses PADDING (zero-fill), APPLICATION (four-byte ID), SEEKTABLE (18-byte entries and ordering), and VORBIS_COMMENT (UTF-8 vendor/fields).
    - Parses CUESHEET catalog numbers, CD-DA lead-in, tracks, ISRCs, flags, reserved bytes, and ordered index points.
    - Parses PICTURE type, printable media type, UTF-8 description, informational dimensions, and image/URI payload; rejects duplicate singleton icon types.
