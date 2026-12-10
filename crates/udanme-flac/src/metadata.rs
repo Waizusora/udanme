@@ -607,6 +607,51 @@ mod tests {
         assert!(points[2].is_placeholder());
     }
 
+    #[test]
+    fn seek_table_placeholders_allow_undefined_fields_and_repeat_at_end() {
+        let mut seek = Vec::new();
+        for (sample, offset, frame_samples) in [
+            (0u64, 12u64, 512u16),
+            (1024, 4096, 1024),
+            (u64::MAX, u64::MAX, u16::MAX),
+            (u64::MAX, 0xfeed_beef, 0),
+        ] {
+            seek.extend_from_slice(&sample.to_be_bytes());
+            seek.extend_from_slice(&offset.to_be_bytes());
+            seek.extend_from_slice(&frame_samples.to_be_bytes());
+        }
+
+        let (metadata, _) = parse_metadata(&file(&[(3, seek)])).unwrap();
+        let points = metadata.seek_table().unwrap();
+        assert_eq!(points.len(), 4);
+        assert!(points[2].is_placeholder());
+        assert_eq!(points[2].stream_offset(), u64::MAX);
+        assert_eq!(points[2].frame_samples(), u16::MAX);
+        assert!(points[3].is_placeholder());
+        assert_eq!(points[3].stream_offset(), 0xfeed_beef);
+        assert_eq!(points[3].frame_samples(), 0);
+    }
+
+    #[test]
+    fn seek_table_rejects_real_points_after_placeholders_and_duplicate_samples() {
+        let encode = |samples: &[u64]| {
+            let mut seek = Vec::new();
+            for sample in samples {
+                seek.extend_from_slice(&sample.to_be_bytes());
+                seek.extend_from_slice(&0u64.to_be_bytes());
+                seek.extend_from_slice(&16u16.to_be_bytes());
+            }
+            seek
+        };
+
+        for samples in [&[0, u64::MAX, 1][..], &[0, 0][..], &[7, 7][..]] {
+            assert_eq!(
+                parse_metadata(&file(&[(3, encode(samples))])).err(),
+                Some(FlacMetadataError::InvalidSeekTable)
+            );
+        }
+    }
+
     fn valid_cuesheet(is_cd: bool) -> Vec<u8> {
         let mut data = vec![0u8; 396];
         if is_cd { data[..13].copy_from_slice(b"1234567890123"); }
