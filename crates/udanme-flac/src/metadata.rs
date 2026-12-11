@@ -346,7 +346,7 @@ fn parse_cuesheet(data: &[u8]) -> Result<FlacCueSheet, FlacMetadataError> {
         let lead_out = n + 1 == count;
         if lead_out {
             if indices_count != 0 || number != if is_cd { 170 } else { 255 } { return Err(FlacMetadataError::InvalidCueSheet); }
-        } else if indices_count == 0 || (is_cd && !(1..=99).contains(&number)) {
+        } else if indices_count == 0 || (is_cd && (!(1..=99).contains(&number) || indices_count > 100)) {
             return Err(FlacMetadataError::InvalidCueSheet);
         }
         if is_cd && offset % 588 != 0 { return Err(FlacMetadataError::InvalidCueSheet); }
@@ -358,9 +358,12 @@ fn parse_cuesheet(data: &[u8]) -> Result<FlacCueSheet, FlacMetadataError> {
             let item = data.get(cursor..end).ok_or(FlacMetadataError::InvalidCueSheet)?;
             let index_offset = u64::from_be_bytes(item[..8].try_into().expect("index offset"));
             let index_number = item[8];
-            if item[9..12].iter().any(|b| *b != 0) || (i == 0 && index_number > 1)
-                || (i > 0 && previous.map(|p| p.saturating_add(1)) != Some(index_number))
-                || (is_cd && index_offset % 588 != 0) { return Err(FlacMetadataError::InvalidCueSheet); }
+            if item[9..12].iter().any(|b| *b != 0)
+                || (is_cd && ((i == 0 && index_number > 1)
+                    || (i > 0 && previous.map(|p| p.saturating_add(1)) != Some(index_number))
+                    || index_offset % 588 != 0)) {
+                return Err(FlacMetadataError::InvalidCueSheet);
+            }
             previous = Some(index_number);
             indices.push(FlacCueSheetIndex { offset: index_offset, number: index_number });
             cursor = end;
@@ -680,6 +683,50 @@ mod tests {
         assert!(cue.is_cd()); assert_eq!(cue.media_catalog_number(), "1234567890123");
         assert_eq!(cue.lead_in_samples(), 88_200); assert_eq!(cue.tracks()[0].number(), 1);
         assert_eq!(cue.tracks()[0].indices()[0].number(), 1); assert_eq!(cue.tracks()[1].number(), 170);
+    }
+
+    #[test]
+    fn non_cd_cuesheet_does_not_apply_cd_index_numbering_rules() {
+        let mut data = valid_cuesheet(false);
+        // Two index points may use arbitrary numbers in a non-CD cuesheet.
+        data[431] = 2;
+        let mut second = vec![0u8; 12];
+        second[..8].copy_from_slice(&123u64.to_be_bytes());
+        second[8] = 200;
+        data.splice(432..432, second);
+        data[395 + 36 + 12 + 35] = 0; // no-op: preserve track layout
+        // The second index is inserted before the lead-out track.
+        let (metadata, _) = parse_metadata(&file(&[(5, data)])).unwrap();
+        let FlacMetadataBlock::CueSheet(cue) = &metadata.blocks()[1] else { panic!("expected cuesheet"); };
+        assert_eq!(cue.tracks()[0].indices().len(), 2);
+        assert_eq!(cue.tracks()[0].indices()[0].number(), 1);
+        assert_eq!(cue.tracks()[0].indices()[1].number(), 200);
+    }
+
+    #[test]
+    fn cd_cuesheet_rejects_more_than_one_hundred_indices_per_track() {
+        let mut data = vec![0u8; 396];
+        data[..13].copy_from_slice(b"1234567890123");
+        data[128..136].copy_from_slice(&88_200u64.to_be_bytes());
+        data[136] = 0x80;
+        data[395] = 2;
+        let mut track = vec![0u8; 36];
+        track[8] = 1;
+        track[35] = 101;
+        data.extend_from_slice(&track);
+        for number in 0..101u8 {
+            let mut index = vec![0u8; 12];
+            index[8] = number;
+            data.extend_from_slice(&index);
+        }
+        let mut lead_out = vec![0u8; 36];
+        lead_out[8] = 170;
+        data.extend_from_slice(&lead_out);
+
+        assert_eq!(
+            parse_metadata(&file(&[(5, data)])).err(),
+            Some(FlacMetadataError::InvalidCueSheet)
+        );
     }
     #[test]
     fn parses_picture_binary_and_uri_payloads() {
