@@ -986,6 +986,52 @@ mod tests {
     }
 
     #[test]
+    fn metadata_offset_stops_exactly_before_audio_frames() {
+        let mut bytes = file(&[(1, vec![0; 8]), (2, [b"TEST".as_slice(), &[0, 0xff, 0x80]].concat())]);
+        let metadata_end = bytes.len();
+        bytes.extend_from_slice(&[0xff, 0xf8, 0x00, 0x00, 0x12, 0x34]);
+
+        let (metadata, offset) = parse_metadata(&bytes).unwrap();
+        assert_eq!(offset, metadata_end);
+        assert_eq!(&bytes[offset..], &[0xff, 0xf8, 0x00, 0x00, 0x12, 0x34]);
+        assert_eq!(metadata.metadata_blocks(), 3);
+    }
+
+    #[test]
+    fn last_metadata_flag_terminates_metadata_even_when_audio_follows() {
+        let mut bytes = file(&[]);
+        bytes.extend_from_slice(&[0xff, 0xf8, 0x00, 0x00]);
+
+        let (_, offset) = parse_metadata(&bytes).unwrap();
+        assert_eq!(offset, 42);
+        assert_eq!(&bytes[offset..], &[0xff, 0xf8, 0x00, 0x00]);
+    }
+
+    #[test]
+    fn rejects_duplicate_streaminfo_after_first_block() {
+        let mut bytes = file(&[]);
+        bytes[4] = 0;
+        bytes.extend_from_slice(&[0x80, 0, 0, 34]);
+        bytes.extend_from_slice(&info_payload());
+
+        assert_eq!(
+            parse_metadata(&bytes).err(),
+            Some(FlacMetadataError::InvalidStreamInfoBlock)
+        );
+    }
+
+    #[test]
+    fn rejects_missing_last_metadata_flag_at_end_of_input() {
+        let mut bytes = file(&[]);
+        bytes[4] = 0;
+
+        assert_eq!(
+            parse_metadata(&bytes).err(),
+            Some(FlacMetadataError::TruncatedMetadata)
+        );
+    }
+
+    #[test]
     fn arbitrary_metadata_bytes_never_panic() {
         let mut state = 0x9e37_79b9_u32;
         for length in 0..512usize {
