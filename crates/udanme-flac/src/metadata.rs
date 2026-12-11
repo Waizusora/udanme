@@ -596,6 +596,32 @@ mod tests {
     }
 
     #[test]
+    fn vorbis_comment_accepts_printable_ascii_name_upper_bound() {
+        let mut payload = Vec::new();
+        put_string(b"vendor", &mut payload);
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        put_string(b"TAG~=value=with=equals", &mut payload);
+
+        let (metadata, _) = parse_metadata(&file(&[(4, payload)])).unwrap();
+        let (_, fields) = metadata.vorbis_comment().unwrap();
+        assert_eq!(fields[0].name(), "TAG~");
+        assert_eq!(fields[0].value(), "value=with=equals");
+    }
+
+    #[test]
+    fn vorbis_comment_rejects_non_printable_field_names() {
+        let mut payload = Vec::new();
+        put_string(b"vendor", &mut payload);
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        put_string(b"TA\tG=value", &mut payload);
+
+        assert_eq!(
+            parse_metadata(&file(&[(4, payload)])).err(),
+            Some(FlacMetadataError::InvalidVorbisComment)
+        );
+    }
+
+    #[test]
     fn parses_seek_table_and_placeholders() {
         let mut seek = Vec::new();
         for sample in [0u64, 1024, u64::MAX] {
