@@ -693,9 +693,8 @@ mod tests {
         let mut second = vec![0u8; 12];
         second[..8].copy_from_slice(&123u64.to_be_bytes());
         second[8] = 200;
-        data.splice(432..432, second);
-        data[395 + 36 + 12 + 35] = 0; // no-op: preserve track layout
-        // The second index is inserted before the lead-out track.
+        data.splice(444..444, second);
+        // The second index is inserted after the first index and before lead-out.
         let (metadata, _) = parse_metadata(&file(&[(5, data)])).unwrap();
         let FlacMetadataBlock::CueSheet(cue) = &metadata.blocks()[1] else { panic!("expected cuesheet"); };
         assert_eq!(cue.tracks()[0].indices().len(), 2);
