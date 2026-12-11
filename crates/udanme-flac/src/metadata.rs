@@ -1043,7 +1043,7 @@ mod tests {
         );
 
         // Declared vendor and field lengths must be checked against the slice.
-        let mut excessive_vendor = u32::MAX.to_le_bytes().to_vec();
+        let excessive_vendor = u32::MAX.to_le_bytes().to_vec();
         assert_eq!(
             parse_metadata(&file(&[(4, excessive_vendor)])).err(),
             Some(FlacMetadataError::InvalidVorbisComment)
