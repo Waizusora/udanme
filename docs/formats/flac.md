@@ -154,3 +154,11 @@ This document describes the current scope of `udanme-flac`. It implements metada
 Parsing is incremental and bit-addressed. Each parser reports the number of bits or bytes consumed so callers can continue without assuming byte alignment. Malformed and truncated input is rejected with typed errors. Residual partitions are bounded to 65,535 samples per call.
 
 The candidate-scanning API is `scan_frame_header_candidates(input, stream_info)`. It returns byte offsets of headers with valid sync, fields, CRC-8, and STREAMINFO compatibility; it does not assert that those offsets are true frame boundaries. The single-frame API is `decode_frame(frame, stream_info)`, which validates one caller-delimited frame including subframes, padding, and CRC-16.
+
+
+## APPLICATION and metadata block boundaries
+
+- APPLICATION metadata requires a complete four-byte application identifier. The identifier is preserved as opaque bytes; the parser does not assume a particular registry entry or byte encoding.
+- Application data is opaque to the FLAC container and is preserved byte-for-byte. An empty application-data region is valid; multiple APPLICATION blocks are allowed.
+- PADDING blocks may be empty or repeated. Every supplied padding byte must be zero.
+- Metadata block payload lengths are read from the unsigned 24-bit big-endian header and checked against the available input before payload parsing or allocation. Defined metadata types are 0 through 6; reserved types 7 through 126 and forbidden type 127 are rejected.
