@@ -877,6 +877,56 @@ mod tests {
     }
 
     #[test]
+    fn application_preserves_four_byte_id_and_opaque_binary_payload() {
+        let id = [0x00, 0xff, b'A', b'Z'];
+        let payload = [0x00, 0xff, 0x80, 0x01, 0x00];
+        let mut application = id.to_vec();
+        application.extend_from_slice(&payload);
+
+        let empty_application = *b"TEST";
+        let (metadata, _) = parse_metadata(&file(&[
+            (2, empty_application.to_vec()),
+            (2, application),
+        ])).unwrap();
+
+        let FlacMetadataBlock::Application { id: empty_id, data: empty_data } = &metadata.blocks()[1] else {
+            panic!("expected first application block");
+        };
+        assert_eq!(empty_id, b"TEST");
+        assert!(empty_data.is_empty());
+
+        let FlacMetadataBlock::Application { id: parsed_id, data } = &metadata.blocks()[2] else {
+            panic!("expected second application block");
+        };
+        assert_eq!(parsed_id, &id);
+        assert_eq!(data, &payload);
+    }
+
+    #[test]
+    fn application_rejects_every_truncated_identifier_length() {
+        for length in 0..4 {
+            assert_eq!(
+                parse_metadata(&file(&[(2, vec![0x5a; length])])).err(),
+                Some(FlacMetadataError::InvalidApplication),
+                "application identifier length {length} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn padding_allows_zero_length_and_multiple_zero_filled_blocks() {
+        let (metadata, _) = parse_metadata(&file(&[
+            (1, Vec::new()),
+            (1, vec![0; 16]),
+            (1, Vec::new()),
+        ])).unwrap();
+
+        assert!(matches!(metadata.blocks()[1], FlacMetadataBlock::Padding { length: 0 }));
+        assert!(matches!(metadata.blocks()[2], FlacMetadataBlock::Padding { length: 16 }));
+        assert!(matches!(metadata.blocks()[3], FlacMetadataBlock::Padding { length: 0 }));
+    }
+
+    #[test]
     fn rejects_nonzero_padding_and_short_application() {
         assert_eq!(parse_metadata(&file(&[(1, vec![0, 1])])).err(), Some(FlacMetadataError::InvalidPadding));
         assert_eq!(parse_metadata(&file(&[(2, vec![1, 2, 3])])).err(), Some(FlacMetadataError::InvalidApplication));
@@ -906,8 +956,13 @@ mod tests {
     fn rejects_duplicate_seek_table_and_reserved_type() {
         assert_eq!(parse_metadata(&file(&[(3, vec![]), (3, vec![])])).err(),
             Some(FlacMetadataError::DuplicateSeekTable));
-        assert_eq!(parse_metadata(&file(&[(7, vec![])])).err(),
-            Some(FlacMetadataError::ReservedBlockType));
+        for kind in [7u8, 126, 127] {
+            assert_eq!(
+                parse_metadata(&file(&[(kind, vec![])])).err(),
+                Some(FlacMetadataError::ReservedBlockType),
+                "metadata type {kind} must not be parsed as a defined block"
+            );
+        }
     }
 
     #[test]
