@@ -773,6 +773,98 @@ mod tests {
         assert_eq!(parse_metadata(&file(&[(5, vec![0; 395])])).err(), Some(FlacMetadataError::InvalidCueSheet));
     }
     #[test]
+    fn picture_accepts_every_defined_type_and_repeated_non_icon_types() {
+        let mut blocks = Vec::new();
+        for kind in 0..=20 {
+            blocks.push((6, picture(b"image/png", b"", b"", kind)));
+        }
+        blocks.push((6, picture(b"image/jpeg", b"alternate", b"data", 3)));
+        let (metadata, _) = parse_metadata(&file(&blocks)).unwrap();
+        let pictures: Vec<_> = metadata.blocks().iter().filter_map(|block| match block {
+            FlacMetadataBlock::Picture(picture) => Some(picture),
+            _ => None,
+        }).collect();
+        assert_eq!(pictures.len(), 22);
+        assert_eq!(pictures[0].picture_type(), 0);
+        assert_eq!(pictures[20].picture_type(), 20);
+        assert_eq!(pictures[21].picture_type(), 3);
+    }
+
+    #[test]
+    fn picture_accepts_relative_uri_and_keeps_payload_opaque() {
+        let uri = picture(b"-->", b"relative artwork", b"../images/cover%20art.png", 3);
+        let (metadata, _) = parse_metadata(&file(&[(6, uri)])).unwrap();
+        let FlacMetadataBlock::Picture(picture) = &metadata.blocks()[1] else {
+            panic!("expected picture");
+        };
+        assert!(picture.is_uri());
+        assert_eq!(picture.data(), b"../images/cover%20art.png");
+    }
+
+    #[test]
+    fn picture_rejects_each_truncated_or_overlong_length_field() {
+        let valid = picture(b"image/png", b"cover", b"png", 3);
+
+        let mut media_length = valid.clone();
+        media_length[4..8].copy_from_slice(&u32::MAX.to_be_bytes());
+
+        let description_length_offset = 8 + b"image/png".len();
+        let mut description_length = valid.clone();
+        description_length[description_length_offset..description_length_offset + 4]
+            .copy_from_slice(&u32::MAX.to_be_bytes());
+
+        let payload_length_offset = valid.len() - b"png".len() - 4;
+        let mut payload_length = valid.clone();
+        payload_length[payload_length_offset..payload_length_offset + 4]
+            .copy_from_slice(&u32::MAX.to_be_bytes());
+
+        for malformed in [media_length, description_length, payload_length] {
+            assert_eq!(
+                parse_metadata(&file(&[(6, malformed)])).err(),
+                Some(FlacMetadataError::InvalidPicture)
+            );
+        }
+
+        let mut trailing = valid;
+        trailing.push(0);
+        assert_eq!(
+            parse_metadata(&file(&[(6, trailing)])).err(),
+            Some(FlacMetadataError::InvalidPicture)
+        );
+    }
+
+    #[test]
+    fn picture_rejects_empty_or_non_printable_media_type_and_invalid_utf8() {
+        for media in [&b""[..], &b"image/\n"[..], &[0x80][..]] {
+            assert_eq!(
+                parse_metadata(&file(&[(6, picture(media, b"", b"", 3))])).err(),
+                Some(FlacMetadataError::InvalidPicture)
+            );
+        }
+        assert_eq!(
+            parse_metadata(&file(&[(6, picture(b"image/png", &[0xff], b"", 3))])).err(),
+            Some(FlacMetadataError::InvalidPicture)
+        );
+    }
+
+    #[test]
+    fn picture_rejects_reserved_types_and_only_singletons_must_be_unique() {
+        assert_eq!(
+            parse_metadata(&file(&[(6, picture(b"image/png", b"", b"", 21))])).err(),
+            Some(FlacMetadataError::InvalidPicture)
+        );
+        for kind in [1u32, 2] {
+            let icon = picture(b"image/png", b"icon", b"x", kind);
+            assert_eq!(
+                parse_metadata(&file(&[(6, icon.clone()), (6, icon)])).err(),
+                Some(FlacMetadataError::DuplicatePictureType)
+            );
+        }
+        let cover = picture(b"image/png", b"cover", b"x", 3);
+        assert!(parse_metadata(&file(&[(6, cover.clone()), (6, cover)])).is_ok());
+    }
+
+    #[test]
     fn rejects_invalid_picture_lengths_text_types_and_duplicate_icons() {
         assert_eq!(parse_metadata(&file(&[(6, vec![0; 7])])).err(), Some(FlacMetadataError::InvalidPicture));
         assert_eq!(parse_metadata(&file(&[(6, picture(b"image/png", &[0xff], b"x", 3))])).err(),
