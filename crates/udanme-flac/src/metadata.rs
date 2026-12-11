@@ -1032,6 +1032,60 @@ mod tests {
     }
 
     #[test]
+    fn rejects_adversarial_vorbis_comment_lengths_before_allocating_entries() {
+        // A hostile count must be bounded by the remaining encoded length.
+        let mut excessive_count = Vec::new();
+        put_string(b"vendor", &mut excessive_count);
+        excessive_count.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(
+            parse_metadata(&file(&[(4, excessive_count)])).err(),
+            Some(FlacMetadataError::InvalidVorbisComment)
+        );
+
+        // Declared vendor and field lengths must be checked against the slice.
+        let mut excessive_vendor = u32::MAX.to_le_bytes().to_vec();
+        assert_eq!(
+            parse_metadata(&file(&[(4, excessive_vendor)])).err(),
+            Some(FlacMetadataError::InvalidVorbisComment)
+        );
+
+        let mut excessive_field = Vec::new();
+        put_string(b"vendor", &mut excessive_field);
+        excessive_field.extend_from_slice(&1u32.to_le_bytes());
+        excessive_field.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(
+            parse_metadata(&file(&[(4, excessive_field)])).err(),
+            Some(FlacMetadataError::InvalidVorbisComment)
+        );
+    }
+
+    #[test]
+    fn parses_large_sequence_of_small_metadata_blocks_without_losing_boundaries() {
+        const BLOCKS: usize = 4_096;
+        let extra: Vec<_> = (0..BLOCKS)
+            .map(|index| {
+                if index % 2 == 0 {
+                    (1, Vec::new())
+                } else {
+                    (2, b"TEST".to_vec())
+                }
+            })
+            .collect();
+        let bytes = file(&extra);
+        let (metadata, offset) = parse_metadata(&bytes).unwrap();
+
+        assert_eq!(metadata.metadata_blocks(), BLOCKS + 1);
+        assert_eq!(offset, bytes.len());
+        assert!(metadata.blocks()[1..].iter().enumerate().all(|(index, block)| {
+            if index % 2 == 0 {
+                matches!(block, FlacMetadataBlock::Padding { length: 0 })
+            } else {
+                matches!(block, FlacMetadataBlock::Application { id: [b'T', b'E', b'S', b'T'], data } if data.is_empty())
+            }
+        }));
+    }
+
+    #[test]
     fn arbitrary_metadata_bytes_never_panic() {
         let mut state = 0x9e37_79b9_u32;
         for length in 0..512usize {
