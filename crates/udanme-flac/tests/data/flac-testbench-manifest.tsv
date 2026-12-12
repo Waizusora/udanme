@@ -19,3 +19,14 @@ invalid	faulty/08 - blocksize 65536.flac	93afea02903c24d05c634842d231475ab8081fc
 invalid	faulty/09 - blocksize 1.flac	f165d12451683e9b6427f474d1016c3f2832b9ce	Illegal non-final one-sample block
 invalid	faulty/10 - invalid vorbis comment metadata block.flac	e13aaf5b449f4be4ea517239af4ee9cb56f493b5	Malformed Vorbis comment
 invalid	faulty/11 - incorrect metadata block length.flac	04989f49bba9b7d5f53df40ee228f14a6eef7a86	Metadata block length inconsistency
+valid	subset/23 - 8 bit per sample.flac	a36391332a21478d27625e5931f06ec2808977f8	Unsigned 8-bit FLAC PCM
+valid	subset/28 - high resolution audio, default settings.flac	4adc0019fd91d7f06cd58c8ab2c9c84ce57e40f0	High-resolution audio with default encoder settings
+valid	subset/37 - 20 bit per sample.flac	c137fc3112e9e258dcabb6536cf6fa7f1ebff97c	20-bit integer PCM
+valid	subset/39 - 4 channels (4.0).flac	61d43efef4bfa5345d4c710080f4c61a128aa081	Four-channel independent PCM
+valid	subset/40 - 5 channels (5.0).flac	de82c4f8a5e3710b60e1e74662be4bfec7d3cc3d	Five-channel independent PCM
+valid	subset/42 - 7 channels (6.1).flac	43028e364ef16011b941d6ef1d65a2fb8783d29b	Seven-channel independent PCM
+valid	subset/43 - 8 channels (7.1).flac	61985e0141eb862ce76f3b852d0d0d0a48e433c1	Eight-channel independent PCM
+valid	subset/44 - 8-channel surround, 192kHz, 24 bit, using only 32nd order predictors.flac	7dbef529ea71cefc1e3645e95cc760d55d770b7e	Eight-channel 24-bit 192 kHz LPC order-32 stream
+valid	subset/62 - predictor overflow check, 20-bit.flac	853a37d7b847d13c269f2189fbe633f5be58b166	Adversarial 20-bit predictor magnitude
+valid	subset/63 - predictor overflow check, 24-bit.flac	3a74029394c46c9b7663f11f0bfe337e9bf2b107	Adversarial 24-bit predictor magnitude
+valid	uncommon/05 - 32bps audio.flac	1e40f606efb33dd64a881dc1b6183f4e0d6c2aeb	32-bit-per-sample integer PCM outside the streamable subset
