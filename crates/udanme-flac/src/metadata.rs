@@ -1102,4 +1102,94 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn every_truncation_boundary_of_each_metadata_type_is_panic_free() {
+        let fixtures = [
+            file(&[]),
+            file(&[(1, vec![0; 7])]),
+            file(&[(2, b"TESTpayload".to_vec())]),
+            file(&[(3, {
+                let mut seek = Vec::new();
+                seek.extend_from_slice(&0u64.to_be_bytes());
+                seek.extend_from_slice(&12u64.to_be_bytes());
+                seek.extend_from_slice(&512u16.to_be_bytes());
+                seek
+            })]),
+            file(&[(4, comments())]),
+            file(&[(5, valid_cuesheet(false))]),
+            file(&[(6, picture(b"image/png", b"cover", b"image-data", 3))]),
+        ];
+
+        for (fixture_index, fixture) in fixtures.iter().enumerate() {
+            assert!(parse_metadata(fixture).is_ok(), "fixture {fixture_index} must be valid");
+            for end in 0..fixture.len() {
+                let truncated = &fixture[..end];
+                let result = std::panic::catch_unwind(|| parse_metadata(truncated));
+                assert!(
+                    result.is_ok(),
+                    "parser panicked for fixture {fixture_index} truncated at byte {end}"
+                );
+                assert!(
+                    result.unwrap().is_err(),
+                    "truncated fixture {fixture_index} unexpectedly parsed at byte {end}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn single_bit_mutations_of_valid_metadata_are_panic_free() {
+        let fixtures = [
+            file(&[]),
+            file(&[(1, vec![0; 7])]),
+            file(&[(2, b"TESTpayload".to_vec())]),
+            file(&[(3, {
+                let mut seek = Vec::new();
+                seek.extend_from_slice(&0u64.to_be_bytes());
+                seek.extend_from_slice(&12u64.to_be_bytes());
+                seek.extend_from_slice(&512u16.to_be_bytes());
+                seek
+            })]),
+            file(&[(4, comments())]),
+            file(&[(5, valid_cuesheet(false))]),
+            file(&[(6, picture(b"image/png", b"cover", b"image-data", 3))]),
+        ];
+
+        for (fixture_index, fixture) in fixtures.iter().enumerate() {
+            for byte_index in 0..fixture.len() {
+                for bit in 0..8 {
+                    let mut mutated = fixture.clone();
+                    mutated[byte_index] ^= 1 << bit;
+                    let result = std::panic::catch_unwind(|| parse_metadata(&mutated));
+                    assert!(
+                        result.is_ok(),
+                        "parser panicked for fixture {fixture_index}, byte {byte_index}, bit {bit}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn metadata_header_length_mutations_never_read_past_input() {
+        for kind in 0..=127u8 {
+            for length_bytes in [
+                [0x00, 0x00, 0x00],
+                [0x00, 0x00, 0x01],
+                [0x00, 0xff, 0xff],
+                [0xff, 0xff, 0xff],
+            ] {
+                let mut input = file(&[]);
+                input[4] = kind | 0x80;
+                input.extend_from_slice(&[length_bytes[0], length_bytes[1], length_bytes[2]]);
+                let result = std::panic::catch_unwind(|| parse_metadata(&input));
+                assert!(
+                    result.is_ok(),
+                    "parser panicked for metadata type {kind} and length {length_bytes:?}"
+                );
+            }
+        }
+    }
+
 }
