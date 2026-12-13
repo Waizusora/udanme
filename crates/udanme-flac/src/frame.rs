@@ -401,4 +401,78 @@ mod tests {
         }
     }
 
+
+    fn encode_frame_number(value: u64) -> Vec<u8> {
+        let length = if value < 0x80 { 1 }
+            else if value < 0x800 { 2 }
+            else if value < 0x1_0000 { 3 }
+            else if value < 0x20_0000 { 4 }
+            else if value < 0x400_0000 { 5 }
+            else if value < 0x8000_0000 { 6 }
+            else { 7 };
+        if length == 1 {
+            return vec![value as u8];
+        }
+        let first_payload_bits = 7 - length;
+        let prefix = if length == 7 { 0xfe } else { 0xffu8 << (8 - length) };
+        let mut encoded = vec![
+            prefix | ((value >> (6 * (length - 1))) as u8
+                & ((1u8 << first_payload_bits) - 1))
+        ];
+        for index in (0..length - 1).rev() {
+            encoded.push(0x80 | ((value >> (index * 6)) as u8 & 0x3f));
+        }
+        encoded
+    }
+
+    fn header_with_number(number: u64, variable: bool) -> Vec<u8> {
+        let mut bytes = vec![0xff, if variable { 0xf9 } else { 0xf8 }, 0x1a, 0x18];
+        bytes.extend_from_slice(&encode_frame_number(number));
+        let checksum = crc8(&bytes);
+        bytes.push(checksum);
+        bytes
+    }
+
+    #[test]
+    fn accepts_maximum_fixed_and_variable_utf8_frame_numbers() {
+        let fixed = header_with_number(0x7fff_ffff, false);
+        let parsed = parse_frame_header(&fixed, stream_info()).unwrap();
+        assert_eq!(parsed.coded_number(), 0x7fff_ffff);
+        assert_eq!(parsed.blocking_strategy(), FlacBlockingStrategy::Fixed);
+
+        let variable = header_with_number(0x0f_ffff_ffff, true);
+        let parsed = parse_frame_header(&variable, stream_info()).unwrap();
+        assert_eq!(parsed.coded_number(), 0x0f_ffff_ffff);
+        assert_eq!(parsed.blocking_strategy(), FlacBlockingStrategy::Variable);
+    }
+
+    #[test]
+    fn rejects_fixed_frame_numbers_above_the_31_bit_limit() {
+        let bytes = header_with_number(0x8000_0000, false);
+        assert_eq!(
+            parse_frame_header(&bytes, stream_info()).err(),
+            Some(FlacFrameHeaderError::InvalidNumber)
+        );
+    }
+
+    #[test]
+    fn rejects_overlong_and_malformed_utf8_frame_numbers() {
+        for number in [vec![0xc0, 0x80], vec![0xe0, 0x80, 0x80], vec![0xc2, 0x41]] {
+            let mut bytes = vec![0xff, 0xf9, 0x1a, 0x18];
+            bytes.extend_from_slice(&number);
+            let checksum = crc8(&bytes);
+            bytes.push(checksum);
+            assert_eq!(
+                parse_frame_header(&bytes, stream_info()).err(),
+                Some(FlacFrameHeaderError::InvalidNumber)
+            );
+        }
+
+        let truncated = [0xff, 0xf9, 0x1a, 0x18, 0xfe, 0x80];
+        assert_eq!(
+            parse_frame_header(&truncated, stream_info()).err(),
+            Some(FlacFrameHeaderError::TruncatedHeader)
+        );
+    }
+
 }
