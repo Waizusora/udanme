@@ -124,7 +124,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
 
 - Deterministic regression tests exercise malformed metadata headers, maximum 24-bit declared payload lengths, truncated headers, and generated arbitrary metadata bytes. The parser must return an error rather than panic or read beyond the supplied slice.
 - The separate `fuzz/` package provides cargo-fuzz targets for metadata parsing, whole-file decoding, and frame-header candidate scanning after valid metadata.
-- `.github/workflows/fuzz.yml` runs each target for a bounded 45-second session on manual dispatch and weekly schedule. The fuzz package is intentionally excluded from the stable workspace build because cargo-fuzz uses nightly Rust and libFuzzer.
+- `.github/workflows/fuzz.yml` runs each target for a bounded 45-second session on pull requests, manual dispatch, and the weekly schedule. The fuzz package is intentionally excluded from the stable workspace build because cargo-fuzz uses nightly Rust and libFuzzer.
 - Fuzzing is coverage-guided and time-bounded; a successful run is evidence for the tested corpus and duration, not a proof of parser correctness.
 
 ## Sequential frame decoding
