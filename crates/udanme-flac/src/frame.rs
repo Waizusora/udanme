@@ -388,14 +388,16 @@ mod tests {
 
     #[test]
     fn frame_header_extended_field_truncations_are_panic_free() {
-        // Block-size code 7 requires two extra bytes; sample-rate code 13
-        // requires two more bytes after the coded frame number.
-        let mut extended = vec![0xff, 0xf8, 0x7d, 0x1a, 0x00, 0x00, 0x00, 0x00];
-        let checksum = crc8(&extended[..7]);
-        extended[7] = checksum;
+        // Block-size code 7 encodes 4096 samples; sample-rate code 13
+        // encodes 48,000 Hz. Both require two extra bytes.
+        let mut extended = vec![0xff, 0xf8, 0x7d, 0x10, 0x00, 0x0f, 0xff, 0xbb, 0x80, 0x00];
+        let checksum = crc8(&extended[..9]);
+        extended[9] = checksum;
+        assert!(parse_frame_header(&extended, stream_info()).is_ok());
         for end in 0..extended.len() {
             let result = std::panic::catch_unwind(|| parse_frame_header(&extended[..end], stream_info()));
             assert!(result.is_ok(), "parser panicked at extended header length {end}");
+            assert_eq!(result.unwrap(), Err(FlacFrameHeaderError::TruncatedHeader));
         }
     }
 
