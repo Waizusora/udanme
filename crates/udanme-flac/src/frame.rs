@@ -359,4 +359,44 @@ mod tests {
         assert_eq!(parse_frame_header(&bytes, stream_info()).err(),
             Some(FlacFrameHeaderError::ReservedField));
     }
+
+    #[test]
+    fn every_frame_header_truncation_boundary_is_rejected_without_panicking() {
+        let valid = header();
+        for end in 0..valid.len() {
+            let result = std::panic::catch_unwind(|| parse_frame_header(&valid[..end], stream_info()));
+            assert!(result.is_ok(), "parser panicked at truncated length {end}");
+            assert_eq!(result.unwrap(), Err(FlacFrameHeaderError::TruncatedHeader));
+        }
+    }
+
+    #[test]
+    fn every_single_bit_frame_header_mutation_is_panic_free() {
+        let valid = header();
+        for byte_index in 0..valid.len() {
+            for bit in 0..8 {
+                let mut mutated = valid.clone();
+                mutated[byte_index] ^= 1 << bit;
+                let result = std::panic::catch_unwind(|| parse_frame_header(&mutated, stream_info()));
+                assert!(
+                    result.is_ok(),
+                    "parser panicked for byte {byte_index}, bit {bit}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn frame_header_extended_field_truncations_are_panic_free() {
+        // Block-size code 7 requires two extra bytes; sample-rate code 13
+        // requires two more bytes after the coded frame number.
+        let mut extended = vec![0xff, 0xf8, 0x7d, 0x1a, 0x00, 0x00, 0x00, 0x00];
+        let checksum = crc8(&extended[..7]);
+        extended[7] = checksum;
+        for end in 0..extended.len() {
+            let result = std::panic::catch_unwind(|| parse_frame_header(&extended[..end], stream_info()));
+            assert!(result.is_ok(), "parser panicked at extended header length {end}");
+        }
+    }
+
 }
