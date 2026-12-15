@@ -373,13 +373,86 @@ fn parse_cuesheet(data: &[u8]) -> Result<FlacCueSheet, FlacMetadataError> {
     if cursor != data.len() { return Err(FlacMetadataError::InvalidCueSheet); }
     Ok(FlacCueSheet { media_catalog_number: String::from_utf8(catalog[..catalog_len].to_vec()).map_err(|_| FlacMetadataError::InvalidCueSheet)?, lead_in_samples: lead_in, is_cd, tracks })
 }
+fn is_mime_token(value: &[u8]) -> bool {
+    !value.is_empty()
+        && value.iter().all(|byte| {
+            (0x21..=0x7e).contains(byte)
+                && ![40, 41, 60, 62, 64, 44, 59, 58, 92, 34, 47, 91, 93, 63, 61]
+                    .contains(byte)
+        })
+}
+
+fn valid_picture_media_type(media: &[u8]) -> bool {
+    if media == b"-->" {
+        return true;
+    }
+    if !media.iter().all(|byte| (0x20..=0x7e).contains(byte)) {
+        return false;
+    }
+
+    let mut parts = media.split(|byte| *byte == b';');
+    let essence = parts.next().unwrap_or_default();
+    let Some(slash) = essence.iter().position(|byte| *byte == b'/') else {
+        return false;
+    };
+    if essence[slash + 1..].contains(&b'/')
+        || !is_mime_token(&essence[..slash])
+        || !is_mime_token(&essence[slash + 1..])
+    {
+        return false;
+    }
+
+    for parameter in parts {
+        let parameter = trim_ascii_spaces(parameter);
+        let Some(equals) = parameter.iter().position(|byte| *byte == b'=') else {
+            return false;
+        };
+        let name = trim_ascii_spaces(&parameter[..equals]);
+        let value = trim_ascii_spaces(&parameter[equals + 1..]);
+        if !is_mime_token(name) || value.is_empty() {
+            return false;
+        }
+        if value.first() == Some(&34) {
+            if value.len() < 2 || value.last() != Some(&34) {
+                return false;
+            }
+            let mut escaped = false;
+            for byte in &value[1..value.len() - 1] {
+                if escaped {
+                    escaped = false;
+                } else if *byte == 92 {
+                    escaped = true;
+                } else if *byte == 34 || *byte < 0x20 || *byte > 0x7e {
+                    return false;
+                }
+            }
+            if escaped {
+                return false;
+            }
+        } else if !is_mime_token(value) {
+            return false;
+        }
+    }
+    true
+}
+
+fn trim_ascii_spaces(mut value: &[u8]) -> &[u8] {
+    while value.first() == Some(&b' ') {
+        value = &value[1..];
+    }
+    while value.last() == Some(&b' ') {
+        value = &value[..value.len() - 1];
+    }
+    value
+}
+
 fn parse_picture(data: &[u8]) -> Result<FlacPicture, FlacMetadataError> {
     let mut p = 0usize;
     let picture_type = read_be_u32(data, &mut p)?;
     if picture_type > 20 { return Err(FlacMetadataError::InvalidPicture); }
     let media_len = read_be_u32(data, &mut p)?;
     let media = take_be(data, &mut p, media_len)?;
-    if media.is_empty() || !media.iter().all(|b| (0x20..=0x7e).contains(b)) { return Err(FlacMetadataError::InvalidPicture); }
+    if !valid_picture_media_type(media) { return Err(FlacMetadataError::InvalidPicture); }
     let media_type = core::str::from_utf8(media).map_err(|_| FlacMetadataError::InvalidPicture)?.to_owned();
     let desc_len = read_be_u32(data, &mut p)?;
     let desc = core::str::from_utf8(take_be(data, &mut p, desc_len)?).map_err(|_| FlacMetadataError::InvalidPicture)?.to_owned();
@@ -791,6 +864,17 @@ mod tests {
     }
 
     #[test]
+    fn picture_accepts_mime_parameters_and_uri_marker() {
+        let mime = picture(b"image/svg+xml; charset=utf-8", b"vector", b"<svg/>", 3);
+        let uri = picture(b"-->", b"remote", b"https://example.test/cover.png", 4);
+        let (metadata, _) = parse_metadata(&file(&[(6, mime), (6, uri)])).unwrap();
+        let FlacMetadataBlock::Picture(vector) = &metadata.blocks()[1] else {
+            panic!("expected MIME picture");
+        };
+        assert_eq!(vector.media_type(), "image/svg+xml; charset=utf-8");
+    }
+
+    #[test]
     fn picture_accepts_relative_uri_and_keeps_payload_opaque() {
         let uri = picture(b"-->", b"relative artwork", b"../images/cover%20art.png", 3);
         let (metadata, _) = parse_metadata(&file(&[(6, uri)])).unwrap();
@@ -834,8 +918,17 @@ mod tests {
     }
 
     #[test]
-    fn picture_rejects_empty_or_non_printable_media_type_and_invalid_utf8() {
-        for media in [&b""[..], &b"image/\n"[..], &[0x80][..]] {
+    fn picture_rejects_empty_non_mime_media_type_and_invalid_utf8() {
+        for media in [
+            &b""[..],
+            &b"image/\n"[..],
+            &b"image"[..],
+            &b"/png"[..],
+            &b"image/"[..],
+            &b"image/png;"[..],
+            &b"image/png; charset"[..],
+            &[0x80][..],
+        ] {
             assert_eq!(
                 parse_metadata(&file(&[(6, picture(media, b"", b"", 3))])).err(),
                 Some(FlacMetadataError::InvalidPicture)
