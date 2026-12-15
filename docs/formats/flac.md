@@ -101,7 +101,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
 ## External reference corpus and differential testing
 
 - The opt-in integration suite is driven by `tests/data/flac-testbench-manifest.tsv`, pinned to `ietf-wg-cellar/flac-test-files` revision `aa7b0c6cf32994c106ae517a08134c28a96ff5b2`.
-- The selected CC0 valid corpus covers fixed predictor orders, Rice escape partitions, non-byte-aligned 12-bit samples, variable block sizes, mono, three- and six-channel streams, predictor overflow vectors, and maximum Rice partition order.
+- The selected CC0 valid corpus covers fixed predictor orders, Rice escape partitions (including zero-width escape partitions), variable block sizes, 8-, 12-, 16-, 20-, 24-, and 32-bit PCM, mono and independent 3- through 8-channel layouts, 192 kHz eight-channel LPC order-32 audio, predictor overflow vectors, and maximum Rice partition order. The 32-bit fixture is an uncommon-valid stream outside the streamable subset.
 - For each valid file, `decode_file` output is serialized as signed little-endian interleaved PCM and compared byte-for-byte with the reference `flac` command-line decoder. This checks sample values and channel ordering independently of Udanme's STREAMINFO MD5 implementation.
 - All eleven published `faulty/` vectors are required to be rejected. Their manifest entries record the specific malformed condition.
 - The corpus is downloaded only in the dedicated GitHub Actions workflow. Each file is pinned to the upstream commit and checked against its Git blob SHA-1 before use; the upstream CC0 license and README are also verified and retained with failure artifacts.
