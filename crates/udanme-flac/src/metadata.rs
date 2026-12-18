@@ -405,8 +405,8 @@ fn is_mime_token(value: &[u8]) -> bool {
 }
 
 fn valid_picture_media_type(media: &[u8]) -> bool {
-    if media == b"--> " || media == b"-->" {
-        return media == b"-->";
+    if media == b"-->" {
+        return true;
     }
     if !media.iter().all(|byte| (0x20..=0x7e).contains(byte)) {
         return false;
