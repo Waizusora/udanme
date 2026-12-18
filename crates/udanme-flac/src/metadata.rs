@@ -110,6 +110,18 @@ impl FlacMetadata {
             _ => None,
         })
     }
+    /// Returns the first WAVEFORMATEXTENSIBLE_CHANNEL_MASK value, if present.
+    ///
+    /// The mask identifies speaker positions, not channel order. It may be
+    /// zero or contain fewer set bits than the stream's channel count.
+    #[must_use]
+    pub fn channel_mask(&self) -> Option<u32> {
+        self.vorbis_comment()?.1.iter().find_map(|comment| {
+            comment.name.eq_ignore_ascii_case("WAVEFORMATEXTENSIBLE_CHANNEL_MASK")
+                .then(|| parse_channel_mask_value(&comment.value))
+                .flatten()
+        })
+    }
     /// Returns the seek table, if present.
     #[must_use]
     pub fn seek_table(&self) -> Option<&[FlacSeekPoint]> {
@@ -144,6 +156,8 @@ pub enum FlacMetadataError {
     InvalidVorbisComment,
     /// More than one VORBIS_COMMENT block was present.
     DuplicateVorbisComment,
+    /// A WAVEFORMATEXTENSIBLE_CHANNEL_MASK field has an invalid hexadecimal value.
+    InvalidChannelMask,
     /// A CUESHEET block has invalid fields or track/index structure.
     InvalidCueSheet,
     /// A PICTURE block has invalid lengths, text, or picture type.
@@ -160,6 +174,7 @@ impl core::fmt::Display for FlacMetadataError {
             Self::InvalidApplication => "invalid APPLICATION block", Self::InvalidSeekTable => "invalid SEEKTABLE block",
             Self::DuplicateSeekTable => "duplicate SEEKTABLE block", Self::InvalidVorbisComment => "invalid VORBIS_COMMENT block",
             Self::DuplicateVorbisComment => "duplicate VORBIS_COMMENT block",
+            Self::InvalidChannelMask => "invalid WAVEFORMATEXTENSIBLE_CHANNEL_MASK value",
             Self::InvalidCueSheet => "invalid CUESHEET block",
             Self::InvalidPicture => "invalid PICTURE block",
             Self::DuplicatePictureType => "duplicate singleton PICTURE type",
@@ -224,6 +239,13 @@ pub fn parse_metadata(input: &[u8]) -> Result<(FlacMetadata, usize), FlacMetadat
                 if seen_vorbis_comment { return Err(FlacMetadataError::DuplicateVorbisComment); }
                 seen_vorbis_comment = true;
                 let (vendor, comments) = parse_vorbis_comment(payload)?;
+                for comment in &comments {
+                    if comment.name.eq_ignore_ascii_case("WAVEFORMATEXTENSIBLE_CHANNEL_MASK")
+                        && parse_channel_mask_value(&comment.value).is_none()
+                    {
+                        return Err(FlacMetadataError::InvalidChannelMask);
+                    }
+                }
                 FlacMetadataBlock::VorbisComment { vendor, comments }
             }
             5 => FlacMetadataBlock::CueSheet(parse_cuesheet(payload)?),
@@ -496,6 +518,18 @@ fn parse_seek_table(data: &[u8]) -> Result<Vec<FlacSeekPoint>, FlacMetadataError
     Ok(points)
 }
 
+fn parse_channel_mask_value(value: &str) -> Option<u32> {
+    let bytes = value.as_bytes();
+    if bytes.len() < 3 || bytes[0] != b'0' || !matches!(bytes[1], b'x' | b'X') {
+        return None;
+    }
+    let digits = &value[2..];
+    if !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(digits, 16).ok()
+}
+
 fn parse_vorbis_comment(data: &[u8]) -> Result<(String, Vec<FlacVorbisComment>), FlacMetadataError> {
     let mut cursor = 0usize;
     let vendor_length = read_le_u32(data, &mut cursor)?;
@@ -581,18 +615,29 @@ mod tests {
     use super::*;
 
     fn info_payload() -> [u8; 34] {
+        info_payload_with_channels(2)
+    }
+
+    fn info_payload_with_channels(channels: u8) -> [u8; 34] {
         let mut data = [0u8; 34];
         data[..2].copy_from_slice(&16u16.to_be_bytes());
         data[2..4].copy_from_slice(&4096u16.to_be_bytes());
-        let packed = (48_000u64 << 44) | (1u64 << 41) | (15u64 << 36) | 96_000;
+        let packed = (48_000u64 << 44)
+            | (u64::from(channels - 1) << 41)
+            | (15u64 << 36)
+            | 96_000;
         data[10..18].copy_from_slice(&packed.to_be_bytes());
         data
     }
 
     fn file(extra: &[(u8, Vec<u8>)]) -> Vec<u8> {
+        file_with_channels(extra, 2)
+    }
+
+    fn file_with_channels(extra: &[(u8, Vec<u8>)], channels: u8) -> Vec<u8> {
         let mut bytes = b"fLaC".to_vec();
         bytes.extend_from_slice(&[if extra.is_empty() { 0x80 } else { 0 }, 0, 0, 34]);
-        bytes.extend_from_slice(&info_payload());
+        bytes.extend_from_slice(&info_payload_with_channels(channels));
         for (index, (kind, payload)) in extra.iter().enumerate() {
             let length = payload.len();
             bytes.extend_from_slice(&[
@@ -656,6 +701,55 @@ mod tests {
             let (metadata, offset) = parse_metadata(&bytes).unwrap();
             assert_eq!(metadata.stream_info().sample_rate(), sample_rate);
             assert_eq!(offset, bytes.len());
+        }
+    }
+
+    fn channel_mask_comment(name: &[u8], value: &[u8]) -> Vec<u8> {
+        let mut data = Vec::new();
+        put_string(b"encoder", &mut data);
+        data.extend_from_slice(&1u32.to_le_bytes());
+        let mut field = name.to_vec();
+        field.push(b'=');
+        field.extend_from_slice(value);
+        put_string(&field, &mut data);
+        data
+    }
+
+    #[test]
+    fn channel_mask_is_case_insensitive_and_accepts_zero_padding() {
+        for (name, value, expected) in [
+            (b"WAVEFORMATEXTENSIBLE_CHANNEL_MASK".as_slice(), b"0x0008".as_slice(), 8u32),
+            (b"waveformatextensible_channel_mask".as_slice(), b"0X5003".as_slice(), 0x5003),
+            (b"WaveFormatExtensible_Channel_Mask".as_slice(), b"0x00000000".as_slice(), 0),
+        ] {
+            let (metadata, _) = parse_metadata(&file(&[(4, channel_mask_comment(name, value))])).unwrap();
+            assert_eq!(metadata.channel_mask(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn channel_mask_may_be_zero_or_cover_fewer_speakers_than_audio_channels() {
+        for (mask, expected) in [(b"0x0".as_slice(), 0u32), (b"0x3".as_slice(), 3u32)] {
+            let (metadata, _) = parse_metadata(&file_with_channels(
+                &[(4, channel_mask_comment(b"WAVEFORMATEXTENSIBLE_CHANNEL_MASK", mask))],
+                4,
+            )).unwrap();
+            assert_eq!(metadata.stream_info().channels(), 4);
+            assert_eq!(metadata.channel_mask(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_channel_mask_values() {
+        for value in [
+            b"".as_slice(), b"0".as_slice(), b"0x".as_slice(), b"0xG".as_slice(),
+            b"0x3 ".as_slice(), b" 0x3".as_slice(), b"0x100000000".as_slice(),
+        ] {
+            assert_eq!(
+                parse_metadata(&file(&[(4, channel_mask_comment(b"WAVEFORMATEXTENSIBLE_CHANNEL_MASK", value))])).err(),
+                Some(FlacMetadataError::InvalidChannelMask),
+                "malformed channel mask {value:?} must be rejected"
+            );
         }
     }
 
