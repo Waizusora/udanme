@@ -11,6 +11,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
    - Parses PADDING (zero-fill), APPLICATION (four-byte ID), SEEKTABLE (18-byte entries and ordering), and VORBIS_COMMENT (UTF-8 vendor/fields).
    - Parses CUESHEET catalog numbers, CD-DA lead-in, tracks, ISRCs, flags, reserved bytes, and ordered index points.
    - Parses PICTURE type, RFC 2046 media type or URI marker, UTF-8 description, informational dimensions, and image/URI payload; rejects malformed media types and duplicate singleton icon types.
+   - Parses and validates `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` as a case-insensitive hexadecimal Vorbis comment field and exposes it through `FlacMetadata::channel_mask()`.
    - Enforces unique SEEKTABLE and VORBIS_COMMENT blocks while allowing multiple PADDING and APPLICATION blocks.
 
 2. **Frame headers**
@@ -82,6 +83,13 @@ This document describes the current scope of `udanme-flac`. It implements metada
     - Exposes zero-based sample lookup as a frame index and an in-frame sample offset.
     - Exposes verified frame byte offsets for callers implementing file-backed I/O.
     - Placeholder seek points are ignored for lookup and do not create synthetic frame entries.
+
+### Channel-mask and multichannel details
+
+- `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` field-name matching and hexadecimal parsing are case-insensitive; the `0x` prefix and hexadecimal digits accept either letter case. Leading zeroes are retained in the original Vorbis comment and accepted by the typed accessor.
+- A mask of `0x0` is valid. A mask may identify fewer speaker positions than the number of decoded channels; the remaining channels are not implicitly mapped to speakers. The parser does not require `popcount(mask)` to equal STREAMINFO's channel count.
+- The mask describes which speaker positions are present, not the order of PCM channels. `FlacMetadata::channel_mask()` exposes the first matching field but does not reorder decoded PCM. A file that relies on this metadata for channel ordering is outside RFC 9639's streamable subset.
+- STREAMINFO and frame headers are constrained to 1–8 channels. Independent frame assignments 1–8 are accepted only when their channel count matches STREAMINFO; the three decorrelation assignments are stereo-only, and reserved assignments 11–15 are rejected.
 
 ### CUESHEET and PICTURE details
 
