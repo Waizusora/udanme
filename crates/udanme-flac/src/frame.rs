@@ -294,12 +294,18 @@ mod tests {
     }
 
     fn stream_info_with_rate(sample_rate: u32) -> FlacStreamInfo {
+        stream_info_with_rate_and_channels(sample_rate, 2)
+    }
+
+    fn stream_info_with_rate_and_channels(sample_rate: u32, channels: u8) -> FlacStreamInfo {
         let mut bytes = b"fLaC".to_vec();
         bytes.extend_from_slice(&[0x80, 0, 0, 34]);
         let mut data = [0u8; 34];
         data[..2].copy_from_slice(&16u16.to_be_bytes());
         data[2..4].copy_from_slice(&4096u16.to_be_bytes());
-        let packed = (u64::from(sample_rate) << 44) | (1u64 << 41) | (15u64 << 36);
+        let packed = (u64::from(sample_rate) << 44)
+            | (u64::from(channels - 1) << 41)
+            | (15u64 << 36);
         data[10..18].copy_from_slice(&packed.to_be_bytes());
         bytes.extend_from_slice(&data);
         parse_metadata(&bytes).unwrap().0.stream_info()
@@ -328,6 +334,49 @@ mod tests {
         let info = stream_info_with_rate(1_048_575);
         let parsed = parse_frame_header(&header(), info).unwrap();
         assert_eq!(parsed.sample_rate(), 1_048_575);
+    }
+
+    #[test]
+    fn accepts_all_eight_independent_channel_assignments() {
+        for channels in 1u8..=8 {
+            let mut bytes = header();
+            bytes[3] = ((channels - 1) << 4) | (bytes[3] & 0x0f);
+            let checksum = crc8(&bytes[..5]);
+            bytes[5] = checksum;
+
+            let parsed = parse_frame_header(
+                &bytes,
+                stream_info_with_rate_and_channels(48_000, channels),
+            ).unwrap();
+            assert_eq!(parsed.channels(), channels);
+            assert_eq!(parsed.channel_assignment(), FlacChannelAssignment::Independent(channels));
+        }
+    }
+
+    #[test]
+    fn rejects_reserved_channel_assignments_and_streaminfo_mismatches() {
+        for code in 11u8..=15 {
+            let mut bytes = header();
+            bytes[3] = (code << 4) | (bytes[3] & 0x0f);
+            bytes[5] = crc8(&bytes[..5]);
+            assert_eq!(
+                parse_frame_header(&bytes, stream_info()).err(),
+                Some(FlacFrameHeaderError::InvalidChannelOrSampleSize),
+                "reserved channel assignment {code} must be rejected"
+            );
+        }
+
+        let mut mono = header();
+        mono[3] = bytes_channel_code(0, mono[3]);
+        mono[5] = crc8(&mono[..5]);
+        assert_eq!(
+            parse_frame_header(&mono, stream_info()).err(),
+            Some(FlacFrameHeaderError::StreamInfoMismatch)
+        );
+    }
+
+    fn bytes_channel_code(code: u8, current: u8) -> u8 {
+        (code << 4) | (current & 0x0f)
     }
 
     #[test]
