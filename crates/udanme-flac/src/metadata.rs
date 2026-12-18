@@ -500,6 +500,16 @@ fn valid_picture_media_type(media: &[u8]) -> bool {
     true
 }
 
+fn trim_ascii_spaces(mut value: &[u8]) -> &[u8] {
+    while value.first() == Some(&b' ') {
+        value = &value[1..];
+    }
+    while value.last() == Some(&b' ') {
+        value = &value[..value.len() - 1];
+    }
+    value
+}
+
 fn parse_picture(data: &[u8]) -> Result<FlacPicture, FlacMetadataError> {
     let mut p = 0usize;
     let picture_type = read_be_u32(data, &mut p)?;
