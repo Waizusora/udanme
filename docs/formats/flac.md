@@ -7,10 +7,11 @@ This document describes the current scope of `udanme-flac`. It implements metada
 1. **Metadata and STREAMINFO**
    - Validates the `fLaC` marker and metadata block boundaries.
    - Requires STREAMINFO to be the first and only STREAMINFO block, with its mandated 34-byte payload.
-   - Validates block sizes, sample rate, channel count, bit depth, and frame-size bounds; permits a zero STREAMINFO sample rate for non-audio representations as specified by RFC 9639. Frame-header decoding still requires a non-zero audio sample rate.
+   - Validates block sizes, the full 20-bit STREAMINFO sample-rate range (0–1,048,575 Hz), channel count, bit depth, and frame-size bounds. A zero sample rate is permitted for non-audio representations as specified by RFC 9639; frame-header decoding still requires a non-zero audio sample rate.
    - Parses PADDING (zero-fill), APPLICATION (four-byte ID), SEEKTABLE (18-byte entries and ordering), and VORBIS_COMMENT (UTF-8 vendor/fields).
    - Parses CUESHEET catalog numbers, CD-DA lead-in, tracks, ISRCs, flags, reserved bytes, and ordered index points.
-   - Parses PICTURE type, printable media type, UTF-8 description, informational dimensions, and image/URI payload; rejects duplicate singleton icon types.
+   - Parses PICTURE type, RFC 2046 media type or URI marker, UTF-8 description, informational dimensions, and image/URI payload; rejects malformed media types and duplicate singleton icon types.
+   - Parses and validates `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` as a case-insensitive hexadecimal Vorbis comment field and exposes it through `FlacMetadata::channel_mask()`.
    - Enforces unique SEEKTABLE and VORBIS_COMMENT blocks while allowing multiple PADDING and APPLICATION blocks.
 
 2. **Frame headers**
@@ -83,10 +84,17 @@ This document describes the current scope of `udanme-flac`. It implements metada
     - Exposes verified frame byte offsets for callers implementing file-backed I/O.
     - Placeholder seek points are ignored for lookup and do not create synthetic frame entries.
 
+### Channel-mask and multichannel details
+
+- `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` field-name matching and hexadecimal parsing are case-insensitive; the `0x` prefix and hexadecimal digits accept either letter case. Leading zeroes are retained in the original Vorbis comment and accepted by the typed accessor.
+- A mask of `0x0` is valid. A mask may identify fewer speaker positions than the number of decoded channels; the remaining channels are not implicitly mapped to speakers. The parser does not require `popcount(mask)` to equal STREAMINFO's channel count.
+- The mask describes which speaker positions are present, not the order of PCM channels. `FlacMetadata::channel_mask()` exposes the first matching field but does not reorder decoded PCM. A file that relies on this metadata for channel ordering is outside RFC 9639's streamable subset.
+- STREAMINFO and frame headers are constrained to 1–8 channels. Independent frame assignments 1–8 are accepted only when their channel count matches STREAMINFO; the three decorrelation assignments are stereo-only, and reserved assignments 11–15 are rejected.
+
 ### CUESHEET and PICTURE details
 
 - CUESHEET validation enforces the mandatory lead-out track, unique nonzero track numbers, required index presence on regular tracks, reserved-zero fields, and CD-DA numbering, catalog, lead-in, and 588-sample alignment constraints.
-- PICTURE accepts the defined type values 0–20, printable ASCII media types or the URI marker (`-->`), UTF-8 descriptions, and exact length-delimited payloads. Width, height, color depth, and indexed-color count remain informational and are not used to decode image bytes.
+- PICTURE accepts the defined type values 0–20, syntactically valid RFC 2046 media types (including token and quoted-string parameters) or the URI marker (`-->`), UTF-8 descriptions, and exact length-delimited payloads. Quoted parameter values may contain delimiters such as semicolons and escaped quotes. Width, height, color depth, and indexed-color count remain informational and are not used to decode image bytes.
 - Linked URI data is retained as bytes only. The library does not perform network or filesystem access.
 
 ## Reference conformance and interoperability
@@ -101,7 +109,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
 ## External reference corpus and differential testing
 
 - The opt-in integration suite is driven by `tests/data/flac-testbench-manifest.tsv`, pinned to `ietf-wg-cellar/flac-test-files` revision `aa7b0c6cf32994c106ae517a08134c28a96ff5b2`.
-- The selected CC0 valid corpus covers fixed predictor orders, Rice escape partitions, non-byte-aligned 12-bit samples, variable block sizes, mono, three- and six-channel streams, predictor overflow vectors, and maximum Rice partition order.
+- The selected CC0 valid corpus covers fixed predictor orders, Rice escape partitions (including zero-width escape partitions), variable block sizes, 8-, 12-, 16-, 20-, 24-, and 32-bit PCM, mono and independent 3- through 8-channel layouts, 192 kHz eight-channel LPC order-32 audio, predictor overflow vectors, and maximum Rice partition order. The 32-bit fixture is an uncommon-valid stream outside the streamable subset.
 - For each valid file, `decode_file` output is serialized as signed little-endian interleaved PCM and compared byte-for-byte with the reference `flac` command-line decoder. This checks sample values and channel ordering independently of Udanme's STREAMINFO MD5 implementation.
 - All eleven published `faulty/` vectors are required to be rejected. Their manifest entries record the specific malformed condition.
 - The corpus is downloaded only in the dedicated GitHub Actions workflow. Each file is pinned to the upstream commit and checked against its Git blob SHA-1 before use; the upstream CC0 license and README are also verified and retained with failure artifacts.
@@ -124,7 +132,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
 
 - Deterministic regression tests exercise malformed metadata headers, maximum 24-bit declared payload lengths, truncated headers, and generated arbitrary metadata bytes. The parser must return an error rather than panic or read beyond the supplied slice.
 - The separate `fuzz/` package provides cargo-fuzz targets for metadata parsing, whole-file decoding, and frame-header candidate scanning after valid metadata.
-- `.github/workflows/fuzz.yml` runs each target for a bounded 45-second session on manual dispatch and weekly schedule. The fuzz package is intentionally excluded from the stable workspace build because cargo-fuzz uses nightly Rust and libFuzzer.
+- `.github/workflows/fuzz.yml` runs each target for a bounded 45-second session on pull requests, manual dispatch, and the weekly schedule. The fuzz package is intentionally excluded from the stable workspace build because cargo-fuzz uses nightly Rust and libFuzzer.
 - Fuzzing is coverage-guided and time-bounded; a successful run is evidence for the tested corpus and duration, not a proof of parser correctness.
 
 ## Sequential frame decoding
@@ -154,3 +162,11 @@ This document describes the current scope of `udanme-flac`. It implements metada
 Parsing is incremental and bit-addressed. Each parser reports the number of bits or bytes consumed so callers can continue without assuming byte alignment. Malformed and truncated input is rejected with typed errors. Residual partitions are bounded to 65,535 samples per call.
 
 The candidate-scanning API is `scan_frame_header_candidates(input, stream_info)`. It returns byte offsets of headers with valid sync, fields, CRC-8, and STREAMINFO compatibility; it does not assert that those offsets are true frame boundaries. The single-frame API is `decode_frame(frame, stream_info)`, which validates one caller-delimited frame including subframes, padding, and CRC-16.
+
+
+## APPLICATION and metadata block boundaries
+
+- APPLICATION metadata requires a complete four-byte application identifier. The identifier is preserved as opaque bytes; the parser does not assume a particular registry entry or byte encoding.
+- Application data is opaque to the FLAC container and is preserved byte-for-byte. An empty application-data region is valid; multiple APPLICATION blocks are allowed.
+- PADDING blocks may be empty or repeated. Every supplied padding byte must be zero.
+- Metadata block payload lengths are read from the unsigned 24-bit big-endian header and checked against the available input before payload parsing or allocation. Defined metadata types are 0 through 6; reserved types 7 through 126 and forbidden type 127 are rejected.
