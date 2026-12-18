@@ -405,15 +405,15 @@ fn is_mime_token(value: &[u8]) -> bool {
 }
 
 fn valid_picture_media_type(media: &[u8]) -> bool {
-    if media == b"-->" {
-        return true;
+    if media == b"--> " || media == b"-->" {
+        return media == b"-->";
     }
     if !media.iter().all(|byte| (0x20..=0x7e).contains(byte)) {
         return false;
     }
 
-    let mut parts = media.split(|byte| *byte == b';');
-    let essence = parts.next().unwrap_or_default();
+    let essence_end = media.iter().position(|byte| *byte == b';').unwrap_or(media.len());
+    let essence = trim_ascii_spaces(&media[..essence_end]);
     let Some(slash) = essence.iter().position(|byte| *byte == b'/') else {
         return false;
     };
@@ -424,48 +424,80 @@ fn valid_picture_media_type(media: &[u8]) -> bool {
         return false;
     }
 
-    for parameter in parts {
-        let parameter = trim_ascii_spaces(parameter);
-        let Some(equals) = parameter.iter().position(|byte| *byte == b'=') else {
-            return false;
-        };
-        let name = trim_ascii_spaces(&parameter[..equals]);
-        let value = trim_ascii_spaces(&parameter[equals + 1..]);
-        if !is_mime_token(name) || value.is_empty() {
+    let mut cursor = essence_end;
+    while cursor < media.len() {
+        if media[cursor] != b';' {
             return false;
         }
-        if value.first() == Some(&34) {
-            if value.len() < 2 || value.last() != Some(&34) {
-                return false;
-            }
-            let mut escaped = false;
-            for byte in &value[1..value.len() - 1] {
-                if escaped {
-                    escaped = false;
-                } else if *byte == 92 {
-                    escaped = true;
-                } else if *byte == 34 || *byte < 0x20 || *byte > 0x7e {
-                    return false;
+        cursor += 1;
+        while media.get(cursor) == Some(&b' ') {
+            cursor += 1;
+        }
+
+        let name_start = cursor;
+        while cursor < media.len()
+            && media[cursor] != b'='
+            && media[cursor] != b';'
+            && media[cursor] != b' '
+        {
+            cursor += 1;
+        }
+        if !is_mime_token(&media[name_start..cursor]) {
+            return false;
+        }
+        while media.get(cursor) == Some(&b' ') {
+            cursor += 1;
+        }
+        if media.get(cursor) != Some(&b'=') {
+            return false;
+        }
+        cursor += 1;
+        while media.get(cursor) == Some(&b' ') {
+            cursor += 1;
+        }
+
+        if media.get(cursor) == Some(&b'"') {
+            cursor += 1;
+            let mut closed = false;
+            while cursor < media.len() {
+                match media[cursor] {
+                    b'"' => {
+                        cursor += 1;
+                        closed = true;
+                        break;
+                    }
+                    b'\\' => {
+                        cursor += 1;
+                        if !media.get(cursor).is_some_and(|byte| (0x20..=0x7e).contains(byte)) {
+                            return false;
+                        }
+                        cursor += 1;
+                    }
+                    byte if (0x20..=0x7e).contains(&byte) => cursor += 1,
+                    _ => return false,
                 }
             }
-            if escaped {
+            if !closed {
                 return false;
             }
-        } else if !is_mime_token(value) {
+        } else {
+            let value_start = cursor;
+            while cursor < media.len() && media[cursor] != b';' {
+                cursor += 1;
+            }
+            if !is_mime_token(trim_ascii_spaces(&media[value_start..cursor])) {
+                return false;
+            }
+        }
+
+        while media.get(cursor) == Some(&b' ') {
+            cursor += 1;
+        }
+        if cursor < media.len() && media[cursor] != b';' {
             return false;
         }
     }
     true
-}
-
-fn trim_ascii_spaces(mut value: &[u8]) -> &[u8] {
-    while value.first() == Some(&b' ') {
-        value = &value[1..];
-    }
-    while value.last() == Some(&b' ') {
-        value = &value[..value.len() - 1];
-    }
-    value
 }
 
 fn parse_picture(data: &[u8]) -> Result<FlacPicture, FlacMetadataError> {
@@ -955,6 +987,16 @@ mod tests {
         assert_eq!(pictures[0].picture_type(), 0);
         assert_eq!(pictures[20].picture_type(), 20);
         assert_eq!(pictures[21].picture_type(), 3);
+    }
+
+    #[test]
+    fn picture_accepts_quoted_mime_parameters_containing_delimiters() {
+        let media = b"image/svg+xml; name=\"front;rear\"; title=\"a\\\"b\"";
+        let (metadata, _) = parse_metadata(&file(&[(6, picture(media, b"vector", b"<svg/>", 3))])).unwrap();
+        let FlacMetadataBlock::Picture(parsed) = &metadata.blocks()[1] else {
+            panic!("expected MIME picture");
+        };
+        assert_eq!(parsed.media_type(), core::str::from_utf8(media).unwrap());
     }
 
     #[test]
