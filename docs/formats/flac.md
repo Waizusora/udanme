@@ -94,7 +94,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
 ### CUESHEET and PICTURE details
 
 - CUESHEET validation enforces the mandatory lead-out track, unique nonzero track numbers, required index presence on regular tracks, reserved-zero fields, and CD-DA numbering, catalog, lead-in, and 588-sample alignment constraints.
-- PICTURE accepts the defined type values 0–20, syntactically valid RFC 2046 media types (including parameters) or the URI marker (`-->`), UTF-8 descriptions, and exact length-delimited payloads. Width, height, color depth, and indexed-color count remain informational and are not used to decode image bytes.
+- PICTURE accepts the defined type values 0–20, syntactically valid RFC 2046 media types (including token and quoted-string parameters) or the URI marker (`-->`), UTF-8 descriptions, and exact length-delimited payloads. Quoted parameter values may contain delimiters such as semicolons and escaped quotes. Width, height, color depth, and indexed-color count remain informational and are not used to decode image bytes.
 - Linked URI data is retained as bytes only. The library does not perform network or filesystem access.
 
 ## Reference conformance and interoperability
