@@ -7,7 +7,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
 1. **Metadata and STREAMINFO**
    - Validates the `fLaC` marker and metadata block boundaries.
    - Requires STREAMINFO to be the first and only STREAMINFO block, with its mandated 34-byte payload.
-   - Validates block sizes, the full 20-bit STREAMINFO sample-rate range (0–1,048,575 Hz), channel count, bit depth, and frame-size bounds. A zero sample rate is permitted for non-audio representations as specified by RFC 9639; frame-header decoding still requires a non-zero audio sample rate.
+   - Validates block sizes (including the 16- and 65,535-sample boundaries), the full 20-bit STREAMINFO sample-rate range (0–1,048,575 Hz), channel count (1–8), bit depth (4–32), and known frame-size bounds. Zero frame-size fields mean unknown. A zero sample rate is permitted for non-audio representations as specified by RFC 9639; frame-header decoding still requires a non-zero audio sample rate.
    - Parses PADDING (zero-fill), APPLICATION (four-byte ID), SEEKTABLE (18-byte entries and ordering), and VORBIS_COMMENT (UTF-8 vendor/fields).
    - Parses CUESHEET catalog numbers, CD-DA lead-in, tracks, ISRCs, flags, reserved bytes, and ordered index points.
    - Parses PICTURE type, RFC 2046 media type or URI marker, UTF-8 description, informational dimensions, and image/URI payload; rejects malformed media types and duplicate singleton icon types.
@@ -89,7 +89,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
 - `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` field-name matching and hexadecimal parsing are case-insensitive; the `0x` prefix and hexadecimal digits accept either letter case. Arbitrary leading-zero padding is accepted while the significant value is constrained to 32 bits; the original Vorbis comment is preserved unchanged.
 - A mask of `0x0` is valid. A mask may identify fewer speaker positions than the number of decoded channels; the remaining channels are not implicitly mapped to speakers. The parser does not require `popcount(mask)` to equal STREAMINFO's channel count.
 - The mask describes which speaker positions are present, not the order of PCM channels. `FlacMetadata::channel_mask()` exposes the first matching field but does not reorder decoded PCM. A file that relies on this metadata for channel ordering is outside RFC 9639's streamable subset.
-- STREAMINFO and frame headers are constrained to 1–8 channels. Independent frame assignments 1–8 are accepted only when their channel count matches STREAMINFO; the three decorrelation assignments are stereo-only, and reserved assignments 11–15 are rejected.
+- STREAMINFO and frame headers are constrained to 1–8 channels. Independent frame assignments 1–8 are accepted only when their channel count matches STREAMINFO; the three decorrelation assignments are accepted only for stereo streams, and reserved assignments 11–15 are rejected.
 
 ### CUESHEET and PICTURE details
 
