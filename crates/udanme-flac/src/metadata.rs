@@ -569,7 +569,17 @@ fn parse_channel_mask_value(value: &str) -> Option<u32> {
     if !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
-    u32::from_str_radix(digits, 16).ok()
+
+    // RFC 9639 permits zero-padding. Bound the significant value to the
+    // 32-bit channel-mask width without rejecting extra leading zeroes.
+    let significant = digits.trim_start_matches('0');
+    if significant.len() > 8 {
+        return None;
+    }
+    if significant.is_empty() {
+        return Some(0);
+    }
+    u32::from_str_radix(significant, 16).ok()
 }
 
 fn parse_vorbis_comment(data: &[u8]) -> Result<(String, Vec<FlacVorbisComment>), FlacMetadataError> {
@@ -778,6 +788,36 @@ mod tests {
             )).unwrap();
             assert_eq!(metadata.stream_info().channels(), 4);
             assert_eq!(metadata.channel_mask(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn channel_mask_accepts_unbounded_zero_padding_within_metadata_limits() {
+        for value in [
+            "0x0000000000000008",
+            "0X00000000000000000000000000000000",
+            "0x0000000000005003",
+        ] {
+            let (metadata, _) = parse_metadata(&file(&[(
+                4,
+                channel_mask_comment(b"WAVEFORMATEXTENSIBLE_CHANNEL_MASK", value.as_bytes()),
+            )])).unwrap();
+            let expected = if value.ends_with('8') { 8 } else if value.ends_with("5003") { 0x5003 } else { 0 };
+            assert_eq!(metadata.channel_mask(), Some(expected), "{value}");
+        }
+    }
+
+    #[test]
+    fn rejects_channel_masks_wider_than_32_significant_bits() {
+        for value in ["0x100000000", "0x0000000100000000"] {
+            assert_eq!(
+                parse_metadata(&file(&[(
+                    4,
+                    channel_mask_comment(b"WAVEFORMATEXTENSIBLE_CHANNEL_MASK", value.as_bytes()),
+                )])).err(),
+                Some(FlacMetadataError::InvalidChannelMask),
+                "{value}"
+            );
         }
     }
 
