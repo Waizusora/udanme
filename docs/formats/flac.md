@@ -86,7 +86,7 @@ This document describes the current scope of `udanme-flac`. It implements metada
 
 ### Channel-mask and multichannel details
 
-- `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` field-name matching and hexadecimal parsing are case-insensitive; the `0x` prefix and hexadecimal digits accept either letter case. Leading zeroes are retained in the original Vorbis comment and accepted by the typed accessor.
+- `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` field-name matching and hexadecimal parsing are case-insensitive; the `0x` prefix and hexadecimal digits accept either letter case. Arbitrary leading-zero padding is accepted while the significant value is constrained to 32 bits; the original Vorbis comment is preserved unchanged.
 - A mask of `0x0` is valid. A mask may identify fewer speaker positions than the number of decoded channels; the remaining channels are not implicitly mapped to speakers. The parser does not require `popcount(mask)` to equal STREAMINFO's channel count.
 - The mask describes which speaker positions are present, not the order of PCM channels. `FlacMetadata::channel_mask()` exposes the first matching field but does not reorder decoded PCM. A file that relies on this metadata for channel ordering is outside RFC 9639's streamable subset.
 - STREAMINFO and frame headers are constrained to 1–8 channels. Independent frame assignments 1–8 are accepted only when their channel count matches STREAMINFO; the three decorrelation assignments are stereo-only, and reserved assignments 11–15 are rejected.
