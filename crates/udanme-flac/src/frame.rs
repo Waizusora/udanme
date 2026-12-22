@@ -206,7 +206,7 @@ pub fn parse_frame_header(
         _ => return Err(FlacFrameHeaderError::InvalidChannelOrSampleSize),
     };
 
-    if sample_rate == 0 || sample_rate > 655_350 {
+    if sample_rate == 0 {
         return Err(FlacFrameHeaderError::InvalidBlockOrRate);
     }
     // FLAC fixed-block frame numbers are limited to 31 bits; variable-block
@@ -290,12 +290,22 @@ mod tests {
     use crate::parse_metadata;
 
     fn stream_info() -> FlacStreamInfo {
+        stream_info_with_rate(48_000)
+    }
+
+    fn stream_info_with_rate(sample_rate: u32) -> FlacStreamInfo {
+        stream_info_with_rate_and_channels(sample_rate, 2)
+    }
+
+    fn stream_info_with_rate_and_channels(sample_rate: u32, channels: u8) -> FlacStreamInfo {
         let mut bytes = b"fLaC".to_vec();
         bytes.extend_from_slice(&[0x80, 0, 0, 34]);
         let mut data = [0u8; 34];
         data[..2].copy_from_slice(&16u16.to_be_bytes());
         data[2..4].copy_from_slice(&4096u16.to_be_bytes());
-        let packed = (48_000u64 << 44) | (1u64 << 41) | (15u64 << 36);
+        let packed = (u64::from(sample_rate) << 44)
+            | (u64::from(channels - 1) << 41)
+            | (15u64 << 36);
         data[10..18].copy_from_slice(&packed.to_be_bytes());
         bytes.extend_from_slice(&data);
         parse_metadata(&bytes).unwrap().0.stream_info()
@@ -317,6 +327,75 @@ mod tests {
         assert_eq!(header.channel_assignment(), FlacChannelAssignment::Independent(2));
         assert_eq!(header.bits_per_sample(), 16);
         assert_eq!(header.header_size(), 6);
+    }
+
+    #[test]
+    fn accepts_full_streaminfo_sample_rate_when_header_uses_streaminfo() {
+        let info = stream_info_with_rate(1_048_575);
+        let parsed = parse_frame_header(&header(), info).unwrap();
+        assert_eq!(parsed.sample_rate(), 1_048_575);
+    }
+
+    #[test]
+    fn accepts_all_eight_independent_channel_assignments() {
+        for channels in 1u8..=8 {
+            let mut bytes = header();
+            bytes[3] = ((channels - 1) << 4) | (bytes[3] & 0x0f);
+            let checksum = crc8(&bytes[..5]);
+            bytes[5] = checksum;
+
+            let parsed = parse_frame_header(
+                &bytes,
+                stream_info_with_rate_and_channels(48_000, channels),
+            ).unwrap();
+            assert_eq!(parsed.channels(), channels);
+            assert_eq!(parsed.channel_assignment(), FlacChannelAssignment::Independent(channels));
+        }
+    }
+
+    #[test]
+    fn rejects_reserved_channel_assignments_and_streaminfo_mismatches() {
+        for code in 11u8..=15 {
+            let mut bytes = header();
+            bytes[3] = (code << 4) | (bytes[3] & 0x0f);
+            bytes[5] = crc8(&bytes[..5]);
+            assert_eq!(
+                parse_frame_header(&bytes, stream_info()).err(),
+                Some(FlacFrameHeaderError::InvalidChannelOrSampleSize),
+                "reserved channel assignment {code} must be rejected"
+            );
+        }
+
+        let mut mono = header();
+        mono[3] = bytes_channel_code(0, mono[3]);
+        mono[5] = crc8(&mono[..5]);
+        assert_eq!(
+            parse_frame_header(&mono, stream_info()).err(),
+            Some(FlacFrameHeaderError::StreamInfoMismatch)
+        );
+    }
+
+    fn bytes_channel_code(code: u8, current: u8) -> u8 {
+        (code << 4) | (current & 0x0f)
+    }
+
+    #[test]
+    fn stereo_decorrelation_assignments_are_rejected_for_non_stereo_streams() {
+        for channels in [1u8, 3, 4, 5, 6, 7, 8] {
+            for code in 8u8..=10 {
+                let mut bytes = header();
+                bytes[3] = bytes_channel_code(code, bytes[3]);
+                bytes[5] = crc8(&bytes[..5]);
+                assert_eq!(
+                    parse_frame_header(
+                        &bytes,
+                        stream_info_with_rate_and_channels(48_000, channels),
+                    ).err(),
+                    Some(FlacFrameHeaderError::StreamInfoMismatch),
+                    "stereo assignment {code} must not describe a {channels}-channel stream"
+                );
+            }
+        }
     }
 
     #[test]
@@ -348,4 +427,120 @@ mod tests {
         assert_eq!(parse_frame_header(&bytes, stream_info()).err(),
             Some(FlacFrameHeaderError::ReservedField));
     }
+
+    #[test]
+    fn every_frame_header_truncation_boundary_is_rejected_without_panicking() {
+        let valid = header();
+        for end in 0..valid.len() {
+            let result = std::panic::catch_unwind(|| parse_frame_header(&valid[..end], stream_info()));
+            assert!(result.is_ok(), "parser panicked at truncated length {end}");
+            assert_eq!(result.unwrap(), Err(FlacFrameHeaderError::TruncatedHeader));
+        }
+    }
+
+    #[test]
+    fn every_single_bit_frame_header_mutation_is_panic_free() {
+        let valid = header();
+        for byte_index in 0..valid.len() {
+            for bit in 0..8 {
+                let mut mutated = valid.clone();
+                mutated[byte_index] ^= 1 << bit;
+                let result = std::panic::catch_unwind(|| parse_frame_header(&mutated, stream_info()));
+                assert!(
+                    result.is_ok(),
+                    "parser panicked for byte {byte_index}, bit {bit}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn frame_header_extended_field_truncations_are_panic_free() {
+        // Block-size code 7 encodes 4096 samples; sample-rate code 13
+        // encodes 48,000 Hz. Both require two extra bytes.
+        let mut extended = vec![0xff, 0xf8, 0x7d, 0x10, 0x00, 0x0f, 0xff, 0xbb, 0x80, 0x00];
+        let checksum = crc8(&extended[..9]);
+        extended[9] = checksum;
+        assert!(parse_frame_header(&extended, stream_info()).is_ok());
+        for end in 0..extended.len() {
+            let result = std::panic::catch_unwind(|| parse_frame_header(&extended[..end], stream_info()));
+            assert!(result.is_ok(), "parser panicked at extended header length {end}");
+            assert_eq!(result.unwrap(), Err(FlacFrameHeaderError::TruncatedHeader));
+        }
+    }
+
+
+    fn encode_frame_number(value: u64) -> Vec<u8> {
+        let length = if value < 0x80 { 1 }
+            else if value < 0x800 { 2 }
+            else if value < 0x1_0000 { 3 }
+            else if value < 0x20_0000 { 4 }
+            else if value < 0x400_0000 { 5 }
+            else if value < 0x8000_0000 { 6 }
+            else { 7 };
+        if length == 1 {
+            return vec![value as u8];
+        }
+        let first_payload_bits = 7 - length;
+        let prefix = if length == 7 { 0xfe } else { 0xffu8 << (8 - length) };
+        let mut encoded = vec![
+            prefix | ((value >> (6 * (length - 1))) as u8
+                & ((1u8 << first_payload_bits) - 1))
+        ];
+        for index in (0..length - 1).rev() {
+            encoded.push(0x80 | ((value >> (index * 6)) as u8 & 0x3f));
+        }
+        encoded
+    }
+
+    fn header_with_number(number: u64, variable: bool) -> Vec<u8> {
+        let mut bytes = vec![0xff, if variable { 0xf9 } else { 0xf8 }, 0x1a, 0x18];
+        bytes.extend_from_slice(&encode_frame_number(number));
+        let checksum = crc8(&bytes);
+        bytes.push(checksum);
+        bytes
+    }
+
+    #[test]
+    fn accepts_maximum_fixed_and_variable_utf8_frame_numbers() {
+        let fixed = header_with_number(0x7fff_ffff, false);
+        let parsed = parse_frame_header(&fixed, stream_info()).unwrap();
+        assert_eq!(parsed.coded_number(), 0x7fff_ffff);
+        assert_eq!(parsed.blocking_strategy(), FlacBlockingStrategy::Fixed);
+
+        let variable = header_with_number(0x0f_ffff_ffff, true);
+        let parsed = parse_frame_header(&variable, stream_info()).unwrap();
+        assert_eq!(parsed.coded_number(), 0x0f_ffff_ffff);
+        assert_eq!(parsed.blocking_strategy(), FlacBlockingStrategy::Variable);
+    }
+
+    #[test]
+    fn rejects_fixed_frame_numbers_above_the_31_bit_limit() {
+        let bytes = header_with_number(0x8000_0000, false);
+        assert_eq!(
+            parse_frame_header(&bytes, stream_info()).err(),
+            Some(FlacFrameHeaderError::InvalidNumber)
+        );
+    }
+
+    #[test]
+    fn rejects_overlong_and_malformed_utf8_frame_numbers() {
+        for number in [vec![0xc0, 0x80], vec![0xe0, 0x80, 0x80], vec![0xc2, 0x41]] {
+            let mut bytes = vec![0xff, 0xf9, 0x1a, 0x18];
+            bytes.extend_from_slice(&number);
+            let checksum = crc8(&bytes);
+            bytes.push(checksum);
+            assert_eq!(
+                parse_frame_header(&bytes, stream_info()).err(),
+                Some(FlacFrameHeaderError::InvalidNumber)
+            );
+        }
+
+        let truncated = [0xff, 0xf9, 0x1a, 0x18, 0xfe, 0x80];
+        assert_eq!(
+            parse_frame_header(&truncated, stream_info()).err(),
+            Some(FlacFrameHeaderError::TruncatedHeader)
+        );
+    }
+
 }
