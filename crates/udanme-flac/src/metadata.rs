@@ -756,6 +756,62 @@ mod tests {
         }
     }
 
+    #[test]
+    fn streaminfo_accepts_block_and_bit_depth_boundaries() {
+        let mut bytes = file(&[]);
+        bytes[8..10].copy_from_slice(&16u16.to_be_bytes());
+        bytes[10..12].copy_from_slice(&u16::MAX.to_be_bytes());
+        let packed = (48_000u64 << 44) | (7u64 << 41) | (31u64 << 36);
+        bytes[18..26].copy_from_slice(&packed.to_be_bytes());
+
+        let (metadata, _) = parse_metadata(&bytes).unwrap();
+        assert_eq!(metadata.stream_info().min_block_size(), 16);
+        assert_eq!(metadata.stream_info().max_block_size(), u16::MAX);
+        assert_eq!(metadata.stream_info().channels(), 8);
+        assert_eq!(metadata.stream_info().bits_per_sample(), 32);
+    }
+
+    #[test]
+    fn streaminfo_rejects_invalid_block_size_bit_depth_and_frame_size_bounds() {
+        let mut cases = Vec::new();
+
+        let mut min_block_too_small = file(&[]);
+        min_block_too_small[8..10].copy_from_slice(&15u16.to_be_bytes());
+        cases.push(min_block_too_small);
+
+        let mut max_block_below_min = file(&[]);
+        max_block_below_min[8..10].copy_from_slice(&1024u16.to_be_bytes());
+        max_block_below_min[10..12].copy_from_slice(&512u16.to_be_bytes());
+        cases.push(max_block_below_min);
+
+        let mut invalid_bit_depth = file(&[]);
+        let packed = (48_000u64 << 44) | (1u64 << 41) | (2u64 << 36);
+        invalid_bit_depth[18..26].copy_from_slice(&packed.to_be_bytes());
+        cases.push(invalid_bit_depth);
+
+        let mut invalid_frame_bounds = file(&[]);
+        invalid_frame_bounds[12..15].copy_from_slice(&100u32.to_be_bytes()[1..]);
+        invalid_frame_bounds[15..18].copy_from_slice(&99u32.to_be_bytes()[1..]);
+        cases.push(invalid_frame_bounds);
+
+        for (index, bytes) in cases.iter().enumerate() {
+            assert_eq!(
+                parse_metadata(bytes).err(),
+                Some(FlacMetadataError::InvalidStreamInfo),
+                "invalid STREAMINFO case {index} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn streaminfo_zero_frame_size_fields_mean_unknown() {
+        let mut bytes = file(&[]);
+        bytes[12..18].fill(0);
+        let (metadata, _) = parse_metadata(&bytes).unwrap();
+        assert_eq!(metadata.stream_info().min_frame_size(), 0);
+        assert_eq!(metadata.stream_info().max_frame_size(), 0);
+    }
+
     fn channel_mask_comment(name: &[u8], value: &[u8]) -> Vec<u8> {
         let mut data = Vec::new();
         put_string(b"encoder", &mut data);
