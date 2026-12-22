@@ -380,6 +380,25 @@ mod tests {
     }
 
     #[test]
+    fn stereo_decorrelation_assignments_are_rejected_for_non_stereo_streams() {
+        for channels in [1u8, 3, 4, 5, 6, 7, 8] {
+            for code in 8u8..=10 {
+                let mut bytes = header();
+                bytes[3] = bytes_channel_code(code, bytes[3]);
+                bytes[5] = crc8(&bytes[..5]);
+                assert_eq!(
+                    parse_frame_header(
+                        &bytes,
+                        stream_info_with_rate_and_channels(48_000, channels),
+                    ).err(),
+                    Some(FlacFrameHeaderError::StreamInfoMismatch),
+                    "stereo assignment {code} must not describe a {channels}-channel stream"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn preserves_stereo_decorrelation_assignments() {
         for (code, expected) in [
             (8, FlacChannelAssignment::LeftSide),
